@@ -36,6 +36,7 @@ export interface EvacuationMapProps {
   pmtilesUrl: string | null;
   isOffline: boolean;
   navigationActive: boolean;
+  followGps: boolean;
   volcanoSummary: VolcanoSummary | null;
   shelters: ShelterItem[];
   selectedShelterId: string | null;
@@ -153,6 +154,7 @@ export function EvacuationMap({
   pmtilesUrl,
   isOffline,
   navigationActive,
+  followGps,
   volcanoSummary,
   shelters,
   selectedShelterId,
@@ -172,6 +174,7 @@ export function EvacuationMap({
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<MapLibreMap | null>(null);
   const previousCameraRef = useRef<{ regionId: string; camera: JumpToOptions } | null>(null);
+  const wasFollowingGpsRef = useRef(false);
   const styleReadyRef = useRef(false);
   const styleSignatureRef = useRef<string>("");
   const lastRegionIdRef = useRef<string>("");
@@ -655,7 +658,7 @@ export function EvacuationMap({
 
   useEffect(() => {
     const map = mapRef.current;
-    if (!map || !activeRoute || activeRoute.geometry.coordinates.length < 2) {
+    if (!map || followGps || !activeRoute || activeRoute.geometry.coordinates.length < 2) {
       return;
     }
     const coords = activeRoute.geometry.coordinates;
@@ -676,7 +679,19 @@ export function EvacuationMap({
       duration: 400,
       maxZoom: 14,
     });
-  }, [activeRoute, navigationActive]);
+  }, [activeRoute, navigationActive, followGps]);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    const wasFollowing = wasFollowingGpsRef.current;
+    wasFollowingGpsRef.current = followGps;
+    if (!map || !followGps) return;
+    map.easeTo({
+      center: [userLocation.lng, userLocation.lat],
+      zoom: wasFollowing ? undefined : Math.max(15, map.getZoom()),
+      duration: 350,
+    });
+  }, [followGps, userLocation.lng, userLocation.lat]);
 
   useEffect(() => {
     const map = mapRef.current;

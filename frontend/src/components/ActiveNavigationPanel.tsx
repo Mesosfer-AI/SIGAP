@@ -6,6 +6,9 @@ import {
 } from "../types/models";
 import { formatDistance, formatDuration } from "../utils/format";
 import { isSpeechSupported } from "../utils/voice";
+import { navigationProgress, type NavigationFix } from "../routing/navigationProgress";
+import { formatStepInstruction } from "../routing/dijkstraAStar";
+import { haversineDistanceM } from "../routing/geometry";
 import {
   AshPlumeIcon,
   BackArrowIcon,
@@ -20,6 +23,8 @@ import {
 export interface ActiveNavigationPanelProps {
   plan: EvacuationPlanResponse | null;
   isOffline: boolean;
+  gpsFix: NavigationFix | null;
+  gpsStatus: string | null;
   routingLoading: boolean;
   routingError: string | null;
   voiceEnabled: boolean;
@@ -40,6 +45,8 @@ export interface ActiveNavigationPanelProps {
 export function ActiveNavigationPanel({
   plan,
   isOffline,
+  gpsFix,
+  gpsStatus,
   routingLoading,
   routingError,
   voiceEnabled,
@@ -59,12 +66,19 @@ export function ActiveNavigationPanel({
   const speechAvailable = isSpeechSupported();
   const selected: CandidateShelterRoute | null = plan?.selected ?? null;
   const primaryStep = selected?.steps[0] ?? null;
-  const upcomingStep =
+  const initialStep =
     selected &&
     selected.steps.length > 2 &&
     selected.steps[1].maneuver !== "arrive"
       ? selected.steps[1]
       : primaryStep;
+  const progress = selected && gpsFix
+    ? (gpsFix.match?.route === selected ? gpsFix.match.progress : navigationProgress(selected, [gpsFix.lng, gpsFix.lat]))
+    : null;
+  const offRoute = progress && gpsFix && progress.nearestDistanceM > Math.max(45, gpsFix.accuracy * 1.5);
+  const upcomingStep = progress?.step ?? initialStep;
+  const approachingShelter = upcomingStep?.maneuver === "arrive" && selected && gpsFix
+    && (gpsFix.accuracy > 20 || haversineDistanceM(gpsFix.lat, gpsFix.lng, selected.shelter.lat, selected.shelter.lng) > 20);
 
   return (
     <section
@@ -96,7 +110,9 @@ export function ActiveNavigationPanel({
       </div>
 
       <div className="pointer-events-auto w-full max-w-[28rem] max-h-[42dvh] space-y-2 overflow-y-auto overscroll-contain rounded-[6px]">
-        {selected && upcomingStep && (
+        {gpsStatus && <p role="status" className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-2 text-xs font-semibold">{gpsStatus}</p>}
+        {offRoute && <p role="status" className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-2 text-xs font-semibold">Posisi Anda berada di luar jalur yang ditampilkan.</p>}
+        {selected && upcomingStep && !offRoute && (
           <div aria-live="polite" className="rounded-[6px] border-2 border-[var(--border-strong)] bg-[var(--safe)] p-3.5 text-[var(--ink-inverse)] shadow-sm">
             <div className="flex items-start gap-3">
               <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-[4px] border-2 border-current/40 bg-black/15">
@@ -108,10 +124,12 @@ export function ActiveNavigationPanel({
                   {activeSimulationCount > 0 ? " · Simulasi" : ""}
                 </p>
                 <p className="mt-0.5 text-[19px] font-extrabold leading-snug">
-                  {upcomingStep.instruction}
+                  {approachingShelter ? `Lanjut menuju ${selected.shelter.name}`
+                    : progress ? formatStepInstruction(upcomingStep.maneuver, upcomingStep.roadName)
+                      : upcomingStep.instruction}
                 </p>
                 <p className="mt-1 font-telemetry text-xs font-semibold opacity-95">
-                  {upcomingStep.roadName} · {formatDistance(upcomingStep.distanceM)}
+                  {upcomingStep.roadName} · {formatDistance(progress?.nextDistanceM ?? upcomingStep.distanceM)}
                 </p>
               </div>
             </div>

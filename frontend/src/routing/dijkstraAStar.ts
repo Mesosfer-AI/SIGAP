@@ -608,32 +608,32 @@ function formatDistanceId(distanceM: number): string {
   return `${Math.max(10, Math.round(distanceM / 10) * 10)} m`;
 }
 
-function formatStepInstruction(
+export function formatStepInstruction(
   maneuver: TurnManeuver,
   roadName: string,
-  distanceM: number,
+  distanceM?: number,
 ): string {
-  const distLabel = formatDistanceId(distanceM);
+  const distance = distanceM === undefined ? "" : ` sejauh ${formatDistanceId(distanceM)}`;
   const label = roadName || "jalan lokal";
   switch (maneuver) {
     case "depart":
-      return `Mulai perjalanan melalui ${label} sejauh ${distLabel}`;
+      return `Mulai perjalanan melalui ${label}${distance}`;
     case "straight":
-      return `Lurus mengikuti ${label} sejauh ${distLabel}`;
+      return `Lurus mengikuti ${label}${distance}`;
     case "slight_left":
-      return `Belok sedikit ke kiri menuju ${label} sejauh ${distLabel}`;
+      return `Belok sedikit ke kiri menuju ${label}${distance}`;
     case "left":
-      return `Belok kiri ke ${label} sejauh ${distLabel}`;
+      return `Belok kiri ke ${label}${distance}`;
     case "sharp_left":
-      return `Belok tajam ke kiri ke ${label} sejauh ${distLabel}`;
+      return `Belok tajam ke kiri ke ${label}${distance}`;
     case "slight_right":
-      return `Belok sedikit ke kanan menuju ${label} sejauh ${distLabel}`;
+      return `Belok sedikit ke kanan menuju ${label}${distance}`;
     case "right":
-      return `Belok kanan ke ${label} sejauh ${distLabel}`;
+      return `Belok kanan ke ${label}${distance}`;
     case "sharp_right":
-      return `Belok tajam ke kanan ke ${label} sejauh ${distLabel}`;
+      return `Belok tajam ke kanan ke ${label}${distance}`;
     case "u_turn":
-      return `Putar balik menuju ${label} sejauh ${distLabel}`;
+      return `Putar balik menuju ${label}${distance}`;
     case "arrive":
       return `Tiba di titik evakuasi aman: ${label}`;
   }
@@ -673,6 +673,7 @@ function segmentEndBearing(coords: Position[]): number | null {
 }
 
 interface RawStepSegment {
+  coordinateIndex: number;
   maneuver: TurnManeuver;
   roadName: string;
   distanceM: number;
@@ -722,6 +723,10 @@ export function buildTurnSteps(
     totalDurationSec += edgeDur;
 
     const coords = orientedEdgeCoords(compiled.edgeCoords[edgeIdx], dir);
+    const last = coordinates.at(-1);
+    const first = coords[0];
+    const coordinateIndex = last && first && last[0] === first[0] && last[1] === first[1]
+      ? coordinates.length - 1 : coordinates.length;
     for (let p = 0; p < coords.length; p += 1) {
       const pt = coords[p];
       if (coordinates.length === 0) {
@@ -741,6 +746,7 @@ export function buildTurnSteps(
 
     if (rawSteps.length === 0) {
       rawSteps.push({
+        coordinateIndex,
         maneuver: "depart",
         roadName: displayRoadName,
         distanceM: edgeLength,
@@ -770,6 +776,7 @@ export function buildTurnSteps(
         prevStep.traversesSoftPenalty = prevStep.traversesSoftPenalty || isSoft;
       } else {
         rawSteps.push({
+          coordinateIndex,
           maneuver,
           roadName: displayRoadName,
           distanceM: edgeLength,
@@ -786,6 +793,7 @@ export function buildTurnSteps(
   }
 
   const steps: RouteStep[] = rawSteps.map((segment) => ({
+    coordinateIndex: segment.coordinateIndex,
     maneuver: segment.maneuver,
     instruction: formatStepInstruction(
       segment.maneuver,
@@ -805,6 +813,7 @@ export function buildTurnSteps(
       : [shelter.lng, shelter.lat];
 
   steps.push({
+    coordinateIndex: Math.max(0, coordinates.length - 1),
     maneuver: "arrive",
     instruction: formatStepInstruction("arrive", shelter.name, 0),
     roadName: shelter.name,

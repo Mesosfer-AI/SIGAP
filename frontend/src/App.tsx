@@ -72,6 +72,8 @@ import {
   mergeVolunteerReports,
 } from "./utils/format";
 import { speakIndonesian, stopSpeech } from "./utils/voice";
+import { isWithinNavigationBounds, navigationProgress, type NavigationFix } from "./routing/navigationProgress";
+import { haversineDistanceM } from "./routing/geometry";
 
 type ActiveScreen = "situation" | "navigate" | "packs" | "info" | "report";
 const POSKO_PUBLIC_KEY = import.meta.env.VITE_POSKO_PUBLIC_KEY?.trim() ?? "";
@@ -205,6 +207,10 @@ export function App() {
   const [locationLoading, setLocationLoading] = useState(false);
   const [locationError, setLocationError] = useState<string | null>(null);
   const [gpsError, setGpsError] = useState<string | null>(null);
+  const [navigationFix, setNavigationFix] = useState<NavigationFix | null>(null);
+  const navigationFixRef = useRef<NavigationFix | null>(null);
+  const [gpsRerouteRequest, setGpsRerouteRequest] = useState(0);
+  const [navigationGpsStatus, setNavigationGpsStatus] = useState<string | null>(null);
 
   const [evacuationPlan, setEvacuationPlan] = useState<EvacuationPlanResponse | null>(
     null,
@@ -222,6 +228,7 @@ export function App() {
   voiceEnabledRef.current = voiceEnabled;
 
   const lastRouteRef = useRef<CandidateShelterRoute | null>(null);
+  const routeOriginRef = useRef<Pick<NavigationFix, "lat" | "lng"> | null>(null);
   const routeRequestIdRef = useRef(0);
   const wasNavigatingRef = useRef(false);
   const regionLoadSeqRef = useRef(0);
@@ -237,6 +244,7 @@ export function App() {
       FALLBACK_REGIONS[0],
     [regions, selectedRegionId],
   );
+  const [minLng, minLat, maxLng, maxLat] = currentRegion.bbox;
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
@@ -642,6 +650,54 @@ export function App() {
   }, [runLocationCheck]);
 
   useEffect(() => {
+    if (!isNavigating) return;
+    setNavigationGpsStatus("Mencari posisi GPS…");
+    if (!navigator.geolocation) {
+      setNavigationGpsStatus("GPS tidak tersedia di browser ini.");
+      return;
+    }
+    const bounds = [minLng, minLat, maxLng, maxLat] as const;
+    let active = true;
+    const watchId = navigator.geolocation.watchPosition(({ coords }) => {
+      if (!active) return;
+      const { latitude: lat, longitude: lng, accuracy } = coords;
+      if (![lat, lng, accuracy].every(Number.isFinite) || Math.abs(lat) > 90 || Math.abs(lng) > 180 || accuracy < 0 || accuracy > 60) {
+        setNavigationGpsStatus("Sinyal GPS kurang akurat. Peta memakai posisi terakhir yang tersedia.");
+        return;
+      }
+      setNavigationGpsStatus(null);
+      const previous = navigationFixRef.current;
+      const route = lastRouteRef.current;
+      const previousProgress = previous?.match?.route === route ? previous?.match?.progress.positionAlongRouteM : undefined;
+      const match = route ? { route, progress: navigationProgress(route, [lng, lat], previousProgress) } : undefined;
+      const fix = { lat, lng, accuracy, match };
+      navigationFixRef.current = fix;
+      setNavigationFix(fix);
+
+      const inBounds = isWithinNavigationBounds(fix, bounds);
+      if (!previous || isWithinNavigationBounds(previous, bounds) !== inBounds) {
+        setGpsRerouteRequest((request) => request + 1);
+        return;
+      }
+      const origin = routeOriginRef.current;
+      const awayFromRoute = !match || match.progress.nearestDistanceM > Math.max(45, accuracy * 1.5);
+      if (inBounds && awayFromRoute && origin && haversineDistanceM(origin.lat, origin.lng, lat, lng) >= 35) {
+        setGpsRerouteRequest((request) => request + 1);
+      }
+    }, (error) => {
+      if (!active) return;
+      setNavigationGpsStatus(error.code === 1 ? "Izin GPS ditolak." : "Sinyal GPS terputus sementara.");
+    }, { enableHighAccuracy: true, maximumAge: 0, timeout: 10000 });
+    return () => {
+      active = false;
+      navigator.geolocation.clearWatch(watchId);
+      navigationFixRef.current = null;
+      routeOriginRef.current = null;
+      setNavigationFix(null);
+    };
+  }, [isNavigating, minLng, minLat, maxLng, maxLat]);
+
+  useEffect(() => {
     if (activeScreen !== "navigate") {
       wasNavigatingRef.current = false;
       return;
@@ -653,6 +709,13 @@ export function App() {
       routeRequestIdRef.current += 1;
       return;
     }
+    const position = navigationFixRef.current ?? userLocation;
+    if (!isWithinNavigationBounds(position, [minLng, minLat, maxLng, maxLat])) {
+      stopSpeech();
+      setRoutingLoading(false);
+      return;
+    }
+    routeOriginRef.current = position;
 
     const reqId = routeRequestIdRef.current + 1;
     routeRequestIdRef.current = reqId;
@@ -660,13 +723,14 @@ export function App() {
     const isInitialEntry = !wasNavigatingRef.current;
     wasNavigatingRef.current = true;
 
+    stopSpeech();
     setRoutingLoading(true);
     setRoutingError(null);
 
     routerClient
       .findRoute({
-        startLat: userLocation.lat,
-        startLng: userLocation.lng,
+        startLat: position.lat,
+        startLng: position.lng,
         shelters,
         hazardCollections: [combinedHazardCollection, volunteerHazardCollection],
         targetShelterId: selectedTargetShelterId,
@@ -729,6 +793,11 @@ export function App() {
     graphReady,
     userLocation.lat,
     userLocation.lng,
+    minLng,
+    minLat,
+    maxLng,
+    maxLat,
+    gpsRerouteRequest,
     shelters,
     combinedHazardCollection,
     volunteerHazardCollection,
@@ -758,6 +827,8 @@ export function App() {
 
   const handleSelectPreset = (preset: PilotPresetLocation) => {
     setGpsError(null);
+    navigationFixRef.current = null;
+    setNavigationFix(null);
     if (preset.regionId !== selectedRegionId) {
       stopSpeech();
       setSelectedRegionId(preset.regionId);
@@ -1061,11 +1132,19 @@ export function App() {
   };
 
   const pmtilesUrl = isOffline ? offlinePmtilesUrls[selectedRegionId] ?? null : null;
-  const navigationError = routingError ?? (!graphLoading && !graphReady
+  const livePosition = isNavigating && navigationFix
+    ? { ...navigationFix, label: "GPS Perangkat" }
+    : userLocation;
+  const outsideRouteCoverage = !isWithinNavigationBounds(livePosition, currentRegion.bbox);
+  const navigationError = outsideRouteCoverage
+    ? `Posisi Anda di luar cakupan paket ${currentRegion.name}. Pilih wilayah yang sesuai.`
+    : routingError ?? (!graphLoading && !graphReady
     ? "Graf jalan wilayah ini belum tersedia. Buka paket offline untuk memeriksa unduhan."
     : !graphLoading && graphReady && shelters.length === 0
       ? "Belum ada titik evakuasi untuk wilayah ini."
       : null);
+  const navigationPlan = !routingLoading && !navigationError && !routeClosedByPosko && !poskoHydrating
+    ? evacuationPlan : null;
 
   const navItems: readonly {
     id: ActiveScreen;
@@ -1134,16 +1213,17 @@ export function App() {
             pmtilesUrl={pmtilesUrl}
             isOffline={isOffline}
             navigationActive={isNavigating}
+            followGps={isNavigating && Boolean(navigationFix)}
             volcanoSummary={snapshot?.volcano_summary ?? null}
             shelters={shelters}
-            selectedShelterId={evacuationPlan?.selected?.shelter.shelter_id ?? null}
-            userLocation={userLocation}
+            selectedShelterId={(isNavigating ? navigationPlan : evacuationPlan)?.selected?.shelter.shelter_id ?? null}
+            userLocation={livePosition}
             hazardCollection={combinedHazardCollection}
             poskoClosedLines={poskoClosedLines}
             volunteerHazards={volunteerHazardCollection}
             volunteerMarkers={mergedVolunteerMarkers}
             activeRoute={
-              isNavigating && !routeClosedByPosko && !poskoHydrating ? evacuationPlan?.selected ?? null : null
+              isNavigating ? navigationPlan?.selected ?? null : null
             }
             previousBlockedRoute={
               isNavigating ? previousBlockedRoute : null
@@ -1287,9 +1367,11 @@ export function App() {
 
         {isNavigating && (
           <ActiveNavigationPanel
-            plan={routeClosedByPosko || poskoHydrating ? null : evacuationPlan}
+            plan={navigationPlan}
             isOffline={isOffline}
-            routingLoading={graphLoading || routingLoading || poskoHydrating || Boolean(routeClosedByPosko && !routingError)}
+            gpsFix={navigationFix}
+            gpsStatus={navigationGpsStatus}
+            routingLoading={!outsideRouteCoverage && (graphLoading || routingLoading || poskoHydrating || Boolean(routeClosedByPosko && !routingError))}
             routingError={navigationError}
             voiceEnabled={voiceEnabled}
             activeSimulationCount={activeScenarioIds.length}
@@ -1304,7 +1386,7 @@ export function App() {
             onSelectAlternativeShelter={handleSelectAlternativeShelter}
             onOpenReportFromNav={() => {
               stopSpeech();
-              setReportPin({ lat: userLocation.lat, lng: userLocation.lng });
+              setReportPin({ lat: livePosition.lat, lng: livePosition.lng });
               setActiveScreen("report");
             }}
             onEndNavigation={handleEndNavigation}

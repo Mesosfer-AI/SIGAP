@@ -372,6 +372,7 @@ export type TurnManeuver =
   | "arrive";
 
 export interface RouteStep {
+  coordinateIndex: number;
   maneuver: TurnManeuver;
   instruction: string;
   roadName: string;
