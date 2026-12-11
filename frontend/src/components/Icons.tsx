@@ -309,6 +309,14 @@ export function CloseIcon({ className = "", size = 20 }: IconProps) {
   );
 }
 
+export function BackArrowIcon({ className = "", size = 20 }: IconProps) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true" className={className}>
+      <path d="M20 12H4m7-7-7 7 7 7" />
+    </svg>
+  );
+}
+
 export function LayersIcon({ className = "", size = 20 }: IconProps) {
   return (
     <svg

@@ -62,23 +62,48 @@ const DARK_PALETTE: BasemapPalette = {
 export function buildBasemapStyle(
   theme: MapTheme,
   pmtilesUrl: string | null,
+  isOffline: boolean,
 ): StyleSpecification {
   const p = theme === "dark" ? DARK_PALETTE : LIGHT_PALETTE;
+  const background = {
+    id: "background",
+    type: "background" as const,
+    paint: { "background-color": p.background },
+  };
+  const osmAttribution =
+    '<a href="https://www.openstreetmap.org/copyright">© OpenStreetMap contributors</a>';
+
+  if (!isOffline) {
+    return {
+      version: 8,
+      name: `sigap-openstreetmap-${theme}`,
+      sources: {
+        openstreetmap: {
+          type: "raster",
+          tiles: ["https://tile.openstreetmap.org/{z}/{x}/{y}.png"],
+          tileSize: 256,
+          maxzoom: 19,
+          attribution: osmAttribution,
+        },
+      },
+      layers: [
+        background,
+        {
+          id: "osm-basemap",
+          type: "raster",
+          source: "openstreetmap",
+          paint: { "raster-brightness-max": theme === "dark" ? 0.68 : 1 },
+        },
+      ],
+    };
+  }
 
   if (!pmtilesUrl) {
     return {
       version: 8,
       name: `sigap-offline-fallback-${theme}`,
       sources: {},
-      layers: [
-        {
-          id: "background",
-          type: "background",
-          paint: {
-            "background-color": p.background,
-          },
-        },
-      ],
+      layers: [background],
     };
   }
 
@@ -89,16 +114,11 @@ export function buildBasemapStyle(
       protomaps: {
         type: "vector",
         url: pmtilesUrl,
+        attribution: osmAttribution,
       },
     },
     layers: [
-      {
-        id: "background",
-        type: "background",
-        paint: {
-          "background-color": p.background,
-        },
-      },
+      background,
       {
         id: "pm-earth",
         type: "fill",

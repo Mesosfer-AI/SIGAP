@@ -14,6 +14,14 @@ pub fn spawn_background_poller(state: AppState) -> JoinHandle<()> {
     let fast_secs = effective_poll_secs(state.config.fast_poll_secs);
 
     tokio::spawn(async move {
+        tracing::info!(
+            cap_poll_secs = cap_secs,
+            fast_poll_secs = fast_secs,
+            "background hazard poller started"
+        );
+
+        run_full_sync(&state, "startup").await;
+
         let mut cap_interval = tokio::time::interval(Duration::from_secs(cap_secs));
         cap_interval.set_missed_tick_behavior(MissedTickBehavior::Skip);
 
@@ -23,12 +31,6 @@ pub fn spawn_background_poller(state: AppState) -> JoinHandle<()> {
         // Consume Tokio's immediate t=0 ticks so startup warmup is not duplicated.
         cap_interval.tick().await;
         full_sync_interval.tick().await;
-
-        tracing::info!(
-            cap_poll_secs = cap_secs,
-            fast_poll_secs = fast_secs,
-            "background hazard poller started"
-        );
 
         loop {
             tokio::select! {

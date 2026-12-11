@@ -26,6 +26,8 @@ use crate::storage::postgres::PgStore;
 use crate::storage::redis_cache::RedisCache;
 
 const HTTP_TIMEOUT_SECS: u64 = 10;
+// MAGMA v2 can return headers quickly but take much longer to transfer the JSON body.
+const V2_HTTP_TIMEOUT_SECS: u64 = 40;
 const USER_AGENT: &str = "SIGAP-Rute-BFF/0.1";
 
 // CF-01: keep a 200-request safety margin below MAGMA's 5,000 req/day /api/v2 ceiling.
@@ -582,13 +584,31 @@ impl MagmaClient {
         let status = response.status();
         match status {
             StatusCode::OK => {
-                let value: serde_json::Value = response.json().await.map_err(|err| {
-                    AppError::Upstream(format!(
-                        "failed to decode MAGMA {path} JSON: {}",
-                        err.without_url()
-                    ))
-                })?;
-                let parsed = parser(value)?;
+                let bytes = match response.bytes().await {
+                    Ok(bytes) => bytes,
+                    Err(err) => {
+                        let message = if err.is_timeout() {
+                            format!("timed out reading MAGMA {path} response body")
+                        } else {
+                            format!(
+                                "failed to read MAGMA {path} response body: {}",
+                                err.without_url()
+                            )
+                        };
+                        return self
+                            .stale_or_error(&stale_key, AppError::Upstream(message))
+                            .await;
+                    }
+                };
+                let parsed = serde_json::from_slice(&bytes)
+                    .map_err(|err| {
+                        AppError::Upstream(format!("invalid JSON from MAGMA {path}: {err}"))
+                    })
+                    .and_then(parser);
+                let parsed = match parsed {
+                    Ok(parsed) => parsed,
+                    Err(err) => return self.stale_or_error(&stale_key, err).await,
+                };
                 self.write_cached_json(cache_key, &parsed, ttl_secs).await;
                 self.write_cached_json(&stale_key, &parsed, STALE_CACHE_TTL_SECS)
                     .await;
@@ -659,6 +679,7 @@ impl MagmaClient {
 
         self.http
             .get(url)
+            .timeout(StdDuration::from_secs(V2_HTTP_TIMEOUT_SECS))
             .query(query)
             .bearer_auth(token)
             .send()
@@ -894,7 +915,10 @@ mod tests {
         },
     };
     use serde_json::json;
-    use tokio::sync::Notify;
+    use tokio::{
+        io::{AsyncBufReadExt, AsyncWriteExt, BufReader},
+        sync::Notify,
+    };
 
     use super::*;
     use crate::models::magma::StoredToken;
@@ -1301,6 +1325,104 @@ mod tests {
         assert_eq!(served_stale.len(), 1);
         assert_eq!(served_stale[0].ga_code, "SMR");
         assert_eq!(state.volcano_hits.load(Ordering::SeqCst), 1);
+    }
+
+    #[tokio::test]
+    async fn failed_v2_response_body_serves_stale_catalog_without_refreshing_it() {
+        for (body, length, expected_error) in [
+            (
+                "[",
+                40,
+                "failed to read MAGMA /api/v2/volcano/list response body",
+            ),
+            ("<html/>", 7, "invalid JSON from MAGMA /api/v2/volcano/list"),
+            ("{}", 2, "unexpected magma array envelope"),
+        ] {
+            let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let base_url = format!("http://{}", listener.local_addr().unwrap());
+            let server = tokio::spawn(async move {
+                for _ in 0..2 {
+                    let (socket, _) = listener.accept().await.unwrap();
+                    let mut socket = BufReader::new(socket);
+                    let mut line = String::new();
+                    loop {
+                        line.clear();
+                        let read = socket.read_line(&mut line).await.unwrap();
+                        assert_ne!(read, 0, "request closed before end of headers");
+                        if line == "\r\n" {
+                            break;
+                        }
+                    }
+                    let response = format!(
+                        "HTTP/1.1 200 OK\r\nContent-Length: {length}\r\nConnection: close\r\n\r\n{body}"
+                    );
+                    socket
+                        .get_mut()
+                        .write_all(response.as_bytes())
+                        .await
+                        .unwrap();
+                    socket.get_mut().shutdown().await.unwrap();
+                }
+            });
+
+            let cache = Arc::new(RedisCache::new_in_memory());
+            cache
+                .set_token_ex(
+                    &StoredToken {
+                        app_id: "sigap-test-app".to_owned(),
+                        token: "valid-token".to_owned(),
+                        token_type: "Bearer".to_owned(),
+                        expired_at: Utc::now() + Duration::hours(2),
+                        backoff_until: None,
+                    },
+                    7200,
+                )
+                .await
+                .unwrap();
+            let fetched_at = Utc::now() - Duration::minutes(45);
+            cache
+                .set_json_ex(
+                    &stale_cache_key(VOLCANO_LIST_CACHE_KEY),
+                    &CachedVolcanoList::Recorded {
+                        fetched_at,
+                        volcanoes: vec![VolcanoItem {
+                            ga_code: "SMR".to_owned(),
+                            ..VolcanoItem::default()
+                        }],
+                    },
+                    3600,
+                )
+                .await
+                .unwrap();
+            let client = MagmaClient::new(
+                live_config(&base_url),
+                Arc::new(PgStore::new_in_memory()),
+                cache.clone(),
+            )
+            .unwrap();
+            let (served_at, volcanoes) = client.fetch_volcano_catalog().await.unwrap();
+            assert_eq!(served_at, Some(fetched_at));
+            assert_eq!(volcanoes[0].ga_code, "SMR");
+            assert!(
+                cache
+                    .get_bytes(VOLCANO_LIST_CACHE_KEY)
+                    .await
+                    .unwrap()
+                    .is_none()
+            );
+
+            let cold_client = MagmaClient::new(
+                live_config(&base_url),
+                Arc::new(PgStore::new_in_memory()),
+                Arc::new(RedisCache::new_in_memory()),
+            )
+            .unwrap();
+            let token = cache.get_token("sigap-test-app").await.unwrap().unwrap();
+            cold_client.cache.set_token_ex(&token, 7200).await.unwrap();
+            let err = cold_client.fetch_volcano_catalog().await.unwrap_err();
+            assert!(err.to_string().contains(expected_error), "{err}");
+            server.await.unwrap();
+        }
     }
 
     #[test]

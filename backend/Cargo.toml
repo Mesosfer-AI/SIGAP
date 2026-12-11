@@ -29,3 +29,7 @@ utoipa = { version = "6.0", features = ["axum_extras", "chrono", "uuid"] }
 
 [dev-dependencies]
 http-body-util = "0.1"
+
+[profile.dev]
+# Some Windows development environments deny the hard links rustc uses for incremental builds.
+incremental = false

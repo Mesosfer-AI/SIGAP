@@ -47,21 +47,3 @@ export function unregisterOfflinePmtilesBlob(regionId: string): void {
   }
   singletonProtocol.tiles.delete(`${regionId}.pmtiles`);
 }
-
-export function getPmtilesSourceUrl(
-  regionId: string,
-  hasOfflineBlob: boolean,
-  isOffline: boolean,
-): string | null {
-  if (hasOfflineBlob) {
-    return `pmtiles://${regionId}.pmtiles`;
-  }
-  if (!isOffline) {
-    const origin =
-      typeof window !== "undefined" && window.location?.origin
-        ? window.location.origin
-        : "";
-    return `pmtiles://${origin}/packs/${encodeURIComponent(regionId)}.pmtiles`;
-  }
-  return null;
-}

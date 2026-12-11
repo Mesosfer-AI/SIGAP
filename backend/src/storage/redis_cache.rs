@@ -1,7 +1,9 @@
-use std::{collections::HashMap, fmt, sync::Arc};
+use std::{collections::HashMap, fmt, sync::Arc, time::Duration as StdDuration};
 
 use chrono::{DateTime, Duration, Utc};
-use redis::{AsyncCommands, aio::ConnectionManager};
+use redis::{
+    AsyncCommands, ExistenceCheck, FromRedisValue, SetExpiry, SetOptions, aio::ConnectionManager,
+};
 use serde::{Serialize, de::DeserializeOwned};
 use tokio::sync::RwLock;
 
@@ -16,6 +18,7 @@ const MAX_MEMORY_TTL_SECS: u64 = 365 * 24 * 60 * 60 * 10;
 const MAX_MEMORY_ENTRIES: usize = 4_096;
 const TOKEN_KEY_PREFIX: &str = "magma:token:";
 const BACKOFF_KEY_PREFIX: &str = "magma:backoff:";
+const REDIS_RECONNECT_RETRY_TIMEOUT: StdDuration = StdDuration::from_secs(2);
 
 #[derive(Clone)]
 pub struct RedisCache {
@@ -163,7 +166,7 @@ impl RedisCache {
         match &self.backend {
             CacheBackend::Redis(conn) => {
                 let mut conn = conn.as_ref().clone();
-                let value: Option<Vec<u8>> = conn.get(key).await.map_err(|err| {
+                let value = redis_get(&mut conn, key).await.map_err(|err| {
                     AppError::Storage(format!("redis GET failed for key '{key}': {err}"))
                 })?;
                 Ok(value)
@@ -202,10 +205,27 @@ impl RedisCache {
         match &self.backend {
             CacheBackend::Redis(conn) => {
                 let mut conn = conn.as_ref().clone();
-                let _: () = conn.set_ex(key, bytes, ttl).await.map_err(|err| {
+                let result: redis::RedisResult<()> = conn.set_ex(key, bytes, ttl).await;
+                let result = match result {
+                    Err(err) if err.is_connection_dropped() => {
+                        // A lost reply may follow a successful write. Fill a missing key only,
+                        // so reconnecting cannot overwrite a value published in the meantime.
+                        let options = SetOptions::default()
+                            .conditional_set(ExistenceCheck::NX)
+                            .with_expiration(SetExpiry::EX(ttl));
+                        tokio::time::timeout(
+                            REDIS_RECONNECT_RETRY_TIMEOUT,
+                            conn.set_options::<_, _, Option<()>>(key, bytes, options),
+                        )
+                        .await
+                        .unwrap_or(Err(err))
+                        .map(|_| ())
+                    }
+                    result => result,
+                };
+                result.map_err(|err| {
                     AppError::Storage(format!("redis SETEX failed for key '{key}': {err}"))
-                })?;
-                Ok(())
+                })
             }
             CacheBackend::Memory(store) => {
                 let now = Utc::now();
@@ -275,7 +295,7 @@ impl RedisCache {
         match &self.backend {
             CacheBackend::Redis(conn) => {
                 let mut conn = conn.as_ref().clone();
-                let count: Option<u64> = conn.get(key.as_str()).await.map_err(|err| {
+                let count: Option<u64> = redis_get(&mut conn, &key).await.map_err(|err| {
                     AppError::Storage(format!("redis GET failed for key '{key}': {err}"))
                 })?;
                 Ok(count.unwrap_or(0))
@@ -303,6 +323,20 @@ impl RedisCache {
                 Ok(0)
             }
         }
+    }
+}
+
+async fn redis_get<T: FromRedisValue>(
+    conn: &mut ConnectionManager,
+    key: &str,
+) -> redis::RedisResult<T> {
+    match conn.get(key).await {
+        Err(err) if err.is_connection_dropped() => {
+            tokio::time::timeout(REDIS_RECONNECT_RETRY_TIMEOUT, conn.get(key))
+                .await
+                .unwrap_or(Err(err))
+        }
+        result => result,
     }
 }
 

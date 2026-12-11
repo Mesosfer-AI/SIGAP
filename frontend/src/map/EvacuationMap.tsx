@@ -6,6 +6,7 @@ import {
   NavigationControl,
   ScaleControl,
   type GeoJSONSource,
+  type JumpToOptions,
   type MapMouseEvent,
 } from "maplibre-gl";
 import { CloseIcon, GpsTargetIcon, LayersIcon } from "../components/Icons";
@@ -34,6 +35,7 @@ export interface EvacuationMapProps {
   region: RegionDefinition;
   pmtilesUrl: string | null;
   isOffline: boolean;
+  navigationActive: boolean;
   volcanoSummary: VolcanoSummary | null;
   shelters: ShelterItem[];
   selectedShelterId: string | null;
@@ -150,6 +152,7 @@ export function EvacuationMap({
   region,
   pmtilesUrl,
   isOffline,
+  navigationActive,
   volcanoSummary,
   shelters,
   selectedShelterId,
@@ -168,6 +171,7 @@ export function EvacuationMap({
 }: EvacuationMapProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<MapLibreMap | null>(null);
+  const previousCameraRef = useRef<{ regionId: string; camera: JumpToOptions } | null>(null);
   const styleReadyRef = useRef(false);
   const styleSignatureRef = useRef<string>("");
   const lastRegionIdRef = useRef<string>("");
@@ -506,15 +510,15 @@ export function EvacuationMap({
 
     try {
       ensurePmtilesProtocolRegistered();
-      const initialStyle = buildBasemapStyle(theme, pmtilesUrl);
-      styleSignatureRef.current = `${theme}|${pmtilesUrl ?? "offline-null"}`;
+      const initialStyle = buildBasemapStyle(theme, pmtilesUrl, isOffline);
+      styleSignatureRef.current = `${theme}|${isOffline}|${pmtilesUrl ?? ""}`;
 
       const map = new MapLibreMap({
         container,
         style: initialStyle,
         center: [region.center_lng, region.center_lat],
         zoom: 11.4,
-        attributionControl: false,
+        attributionControl: { compact: false },
       });
 
       map.addControl(
@@ -577,14 +581,14 @@ export function EvacuationMap({
     if (!map) {
       return;
     }
-    const nextSignature = `${theme}|${pmtilesUrl ?? "offline-null"}`;
+    const nextSignature = `${theme}|${isOffline}|${pmtilesUrl ?? ""}`;
     if (styleSignatureRef.current === nextSignature) {
       return;
     }
     styleSignatureRef.current = nextSignature;
     styleReadyRef.current = false;
-    map.setStyle(buildBasemapStyle(theme, pmtilesUrl), { diff: false });
-  }, [theme, pmtilesUrl]);
+    map.setStyle(buildBasemapStyle(theme, pmtilesUrl, isOffline), { diff: false });
+  }, [theme, pmtilesUrl, isOffline]);
 
   useEffect(() => {
     const map = mapRef.current;
@@ -627,6 +631,30 @@ export function EvacuationMap({
 
   useEffect(() => {
     const map = mapRef.current;
+    if (!map) return;
+    if (navigationActive) {
+      previousCameraRef.current ??= {
+        regionId: region.region_id,
+        camera: {
+          center: map.getCenter(),
+          zoom: map.getZoom(),
+          bearing: map.getBearing(),
+          pitch: map.getPitch(),
+          padding: map.getPadding(),
+        },
+      };
+    } else {
+      const previous = previousCameraRef.current;
+      previousCameraRef.current = null;
+      if (previous?.regionId === region.region_id) {
+        map.resize();
+        map.jumpTo(previous.camera);
+      }
+    }
+  }, [navigationActive, region.region_id]);
+
+  useEffect(() => {
+    const map = mapRef.current;
     if (!map || !activeRoute || activeRoute.geometry.coordinates.length < 2) {
       return;
     }
@@ -638,12 +666,17 @@ export function EvacuationMap({
     for (const pt of coords) {
       bounds.extend([pt[0], pt[1]]);
     }
+    map.resize();
+    const height = map.getContainer().clientHeight;
     map.fitBounds(bounds, {
-      padding: { top: 64, bottom: 52, left: 24, right: 56 },
+      absolutePadding: true,
+      padding: navigationActive
+        ? { top: Math.min(190, height * 0.28), bottom: Math.min(118, height * 0.22), left: 24, right: 56 }
+        : { top: 64, bottom: 52, left: 24, right: 56 },
       duration: 400,
       maxZoom: 14,
     });
-  }, [activeRoute]);
+  }, [activeRoute, navigationActive]);
 
   useEffect(() => {
     const map = mapRef.current;
@@ -881,17 +914,17 @@ export function EvacuationMap({
         </div>
       )}
 
-      {!pmtilesUrl && !webglError && (
+      {isOffline && !pmtilesUrl && !webglError && (
         <div
           className={`pointer-events-none absolute left-3 right-3 z-10 max-w-[calc(100%-1.5rem)] rounded-[4px] border border-[var(--border-strong)] bg-[var(--bg-surface)] px-2.5 py-1 text-xs font-semibold text-[var(--ink-secondary)] shadow-sm ${
-            isReportPinMode ? "top-28" : "top-16"
+            navigationActive ? "bottom-28" : isReportPinMode ? "top-28" : "top-16"
           }`}
         >
           Mode Latar Offline Ringan · Unduh Paket PMTiles untuk peta dasar lengkap
         </div>
       )}
 
-      <div className="absolute top-3 right-3 z-10 flex flex-col items-end gap-2">
+      <div className={`absolute right-3 flex flex-col items-end gap-2 ${navigationActive ? "top-[max(0.75rem,env(safe-area-inset-top))] z-40" : "top-3 z-10"}`}>
         <div className="flex items-center gap-2">
           <button
             type="button"
@@ -910,7 +943,7 @@ export function EvacuationMap({
             className="inline-flex min-h-[44px] items-center gap-2 rounded-[4px] border border-[var(--border-strong)] bg-[var(--bg-surface)] px-3 text-xs font-bold text-[var(--ink-primary)] shadow-sm hover:bg-[var(--bg-elevated)]"
           >
             <LayersIcon size={16} />
-            <span>Layer Peta</span>
+            <span className={navigationActive ? "sr-only sm:not-sr-only" : undefined}>Layer Peta</span>
           </button>
         </div>
 

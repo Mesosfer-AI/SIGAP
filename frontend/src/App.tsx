@@ -43,7 +43,6 @@ import {
 import type { MapTheme } from "./map/basemapStyle";
 import { EvacuationMap } from "./map/EvacuationMap";
 import {
-  getPmtilesSourceUrl,
   registerOfflinePmtilesBlob,
   unregisterOfflinePmtilesBlob,
 } from "./map/pmtilesProtocol";
@@ -118,6 +117,7 @@ function generateLocalId(): string {
 export function App() {
   const [theme, setTheme] = useState<MapTheme>(readInitialTheme);
   const [activeScreen, setActiveScreen] = useState<ActiveScreen>("situation");
+  const isNavigating = activeScreen === "navigate";
   const [mobileMapExpanded, setMobileMapExpanded] = useState(false);
   const [simulatorOpen, setSimulatorOpen] = useState(false);
   const [poskoOpen, setPoskoOpen] = useState(false);
@@ -133,8 +133,8 @@ export function App() {
   const [selectedRegionId, setSelectedRegionId] = useState<string>("merapi");
 
   const [packStatuses, setPackStatuses] = useState<Record<string, OfflinePackStatus>>({});
-  const [offlinePmtilesRegistered, setOfflinePmtilesRegistered] = useState<
-    Record<string, boolean>
+  const [offlinePmtilesUrls, setOfflinePmtilesUrls] = useState<
+    Record<string, string | undefined>
   >({});
   const [downloadProgress, setDownloadProgress] = useState<PackDownloadProgress | null>(
     null,
@@ -399,8 +399,8 @@ export function App() {
           setOutboxReports(localOutbox);
 
           if (tileRec && tileRec.blob && tileRec.byte_length > 0) {
-            registerOfflinePmtilesBlob(regionId, tileRec.blob);
-            setOfflinePmtilesRegistered((prev) => ({ ...prev, [regionId]: true }));
+            const url = registerOfflinePmtilesBlob(regionId, tileRec.blob);
+            setOfflinePmtilesUrls((prev) => ({ ...prev, [regionId]: url }));
           }
 
           setSnapshot(cachedSnap ?? null);
@@ -718,6 +718,12 @@ export function App() {
           setRoutingLoading(false);
         }
       });
+
+    return () => {
+      if (routeRequestIdRef.current === reqId) {
+        routeRequestIdRef.current += 1;
+      }
+    };
   }, [
     activeScreen,
     graphReady,
@@ -800,47 +806,51 @@ export function App() {
 
   const handleStartEvacuation = async () => {
     setSelectedTargetShelterId(null);
+    setEvacuationPlan(null);
     setPreviousBlockedRoute(null);
     setRoutingError(null);
     lastRouteRef.current = null;
+    setActiveScreen("navigate");
 
     if (!graphReady && isOffline) {
       setRoutingError(
         "Graf jalan wilayah ini belum tersimpan di perangkat. Unduh paket offline saat sinyal tersedia.",
       );
-      setActiveScreen("navigate");
-      setMobileMapExpanded(false);
       return;
     }
 
     if (!graphReady && !isOffline) {
+      const regionLoadSeq = regionLoadSeqRef.current;
       setGraphLoading(true);
       try {
         const manifest = await fetchRegionPack(selectedRegionId);
+        if (regionLoadSeqRef.current !== regionLoadSeq) return;
         setShelters(manifest.shelters);
         setRoadGraph(manifest.road_graph_sample);
+        const krbZones = manifest.official_krb_zones;
+        if (krbZones) {
+          setKrbByRegion((previous) => ({ ...previous, [selectedRegionId]: krbZones }));
+        }
         await routerClient.loadGraph(manifest.road_graph_sample);
-        setGraphReady(true);
+        if (regionLoadSeqRef.current === regionLoadSeq) setGraphReady(true);
       } catch (err) {
-        setRoutingError(
-          err instanceof Error
-            ? err.message
-            : "Graf jalan belum tersedia. Unduh paket offline terlebih dahulu.",
-        );
+        if (regionLoadSeqRef.current === regionLoadSeq) {
+          setRoutingError(
+            err instanceof Error
+              ? err.message
+              : "Graf jalan belum tersedia. Unduh paket offline terlebih dahulu.",
+          );
+        }
       } finally {
-        setGraphLoading(false);
+        if (regionLoadSeqRef.current === regionLoadSeq) setGraphLoading(false);
       }
     }
-
-    setActiveScreen("navigate");
-    setMobileMapExpanded(false);
   };
 
   const handleSelectShelterOnMap = (shelter: ShelterItem) => {
     setSelectedTargetShelterId(shelter.shelter_id);
     setPreviousBlockedRoute(null);
     setActiveScreen("navigate");
-    setMobileMapExpanded(false);
   };
 
   const handleSelectAlternativeShelter = (shelterId: string) => {
@@ -850,6 +860,9 @@ export function App() {
 
   const handleEndNavigation = () => {
     stopSpeech();
+    routeRequestIdRef.current += 1;
+    setRoutingLoading(false);
+    setRoutingError(null);
     setActiveScreen("situation");
     setEvacuationPlan(null);
     setPreviousBlockedRoute(null);
@@ -906,8 +919,8 @@ export function App() {
       if (krbZones) {
         setKrbByRegion((previous) => ({ ...previous, [region.region_id]: krbZones }));
       }
-      registerOfflinePmtilesBlob(region.region_id, blob);
-      setOfflinePmtilesRegistered((prev) => ({ ...prev, [region.region_id]: true }));
+      const pmtilesUrl = registerOfflinePmtilesBlob(region.region_id, blob);
+      setOfflinePmtilesUrls((prev) => ({ ...prev, [region.region_id]: pmtilesUrl }));
 
       setDownloadProgress({
         regionId: region.region_id,
@@ -959,7 +972,7 @@ export function App() {
     try {
       await deleteRegionPackOffline(regionId);
       unregisterOfflinePmtilesBlob(regionId);
-      setOfflinePmtilesRegistered((prev) => ({ ...prev, [regionId]: false }));
+      setOfflinePmtilesUrls((prev) => ({ ...prev, [regionId]: undefined }));
       await refreshAllPackStatuses(regions);
     } catch (err) {
       setPackError(
@@ -1047,11 +1060,12 @@ export function App() {
     }
   };
 
-  const pmtilesUrl = getPmtilesSourceUrl(
-    selectedRegionId,
-    Boolean(offlinePmtilesRegistered[selectedRegionId]),
-    isOffline,
-  );
+  const pmtilesUrl = isOffline ? offlinePmtilesUrls[selectedRegionId] ?? null : null;
+  const navigationError = routingError ?? (!graphLoading && !graphReady
+    ? "Graf jalan wilayah ini belum tersedia. Buka paket offline untuk memeriksa unduhan."
+    : !graphLoading && graphReady && shelters.length === 0
+      ? "Belum ada titik evakuasi untuk wilayah ini."
+      : null);
 
   const navItems: readonly {
     id: ActiveScreen;
@@ -1087,27 +1101,31 @@ export function App() {
 
   return (
     <div className="flex h-dvh w-full max-w-full flex-col overflow-x-hidden bg-[var(--bg-canvas)] text-[var(--ink-primary)]">
-      <TopStatusBar
-        regions={regions}
-        selectedRegionId={selectedRegionId}
-        onSelectRegion={handleSelectRegion}
-        isOffline={isOffline}
-        forcedOffline={forcedOfflineState}
-        snapshotUpdatedAt={snapshot?.generated_at ?? null}
-        theme={theme}
-        onToggleTheme={() => setTheme((t) => (t === "dark" ? "light" : "dark"))}
-        simulatorOpen={simulatorOpen}
-        activeSimulationCount={activeScenarioIds.length}
-        onToggleSimulator={() => setSimulatorOpen((prev) => !prev)}
-        onOpenPosko={() => setPoskoOpen(true)}
-      />
+      {!isNavigating && (
+        <TopStatusBar
+          regions={regions}
+          selectedRegionId={selectedRegionId}
+          onSelectRegion={handleSelectRegion}
+          isOffline={isOffline}
+          forcedOffline={forcedOfflineState}
+          snapshotUpdatedAt={snapshot?.generated_at ?? null}
+          theme={theme}
+          onToggleTheme={() => setTheme((t) => (t === "dark" ? "light" : "dark"))}
+          simulatorOpen={simulatorOpen}
+          activeSimulationCount={activeScenarioIds.length}
+          onToggleSimulator={() => setSimulatorOpen((prev) => !prev)}
+          onOpenPosko={() => setPoskoOpen(true)}
+        />
+      )}
 
-      <main className="flex flex-1 min-h-0 flex-col lg:flex-row-reverse overflow-hidden">
+      <main className="relative flex flex-1 min-h-0 flex-col lg:flex-row-reverse overflow-hidden">
         <div
           className={`relative flex min-w-0 transition-all duration-150 ${
-            mobileMapExpanded
-              ? "h-[68dvh] shrink-0"
-              : "h-[40dvh] min-h-[210px] shrink-0"
+            isNavigating
+              ? "h-full flex-1"
+              : mobileMapExpanded
+                ? "h-[68dvh] shrink-0"
+                : "h-[40dvh] min-h-[210px] shrink-0"
           } lg:h-full lg:flex-1`}
         >
           <EvacuationMap
@@ -1115,6 +1133,7 @@ export function App() {
             region={currentRegion}
             pmtilesUrl={pmtilesUrl}
             isOffline={isOffline}
+            navigationActive={isNavigating}
             volcanoSummary={snapshot?.volcano_summary ?? null}
             shelters={shelters}
             selectedShelterId={evacuationPlan?.selected?.shelter.shelter_id ?? null}
@@ -1124,10 +1143,10 @@ export function App() {
             volunteerHazards={volunteerHazardCollection}
             volunteerMarkers={mergedVolunteerMarkers}
             activeRoute={
-              activeScreen === "navigate" && !routeClosedByPosko && !poskoHydrating ? evacuationPlan?.selected ?? null : null
+              isNavigating && !routeClosedByPosko && !poskoHydrating ? evacuationPlan?.selected ?? null : null
             }
             previousBlockedRoute={
-              activeScreen === "navigate" ? previousBlockedRoute : null
+              isNavigating ? previousBlockedRoute : null
             }
             roadGraph={roadGraph}
             isReportPinMode={activeScreen === "report"}
@@ -1137,7 +1156,7 @@ export function App() {
           />
         </div>
 
-        <div className="flex min-h-0 flex-1 flex-col border-t-2 border-[var(--border-strong)] bg-[var(--bg-canvas)] lg:w-[420px] lg:flex-none lg:border-t-0 lg:border-r-2">
+        <div className={isNavigating ? "hidden" : "flex min-h-0 flex-1 flex-col border-t-2 border-[var(--border-strong)] bg-[var(--bg-canvas)] lg:w-[420px] lg:flex-none lg:border-t-0 lg:border-r-2"}>
           <div className="flex items-center justify-between border-b border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-1 lg:hidden">
             <span className="text-[11px] font-bold text-[var(--ink-secondary)]">
               Panel Komando Evakuasi
@@ -1178,37 +1197,6 @@ export function App() {
                 onRecheckLocation={() => void runLocationCheck()}
                 onOpenOfflinePacks={() => setActiveScreen("packs")}
                 onRetrySnapshot={() => void loadRegionData(selectedRegionId, isOffline)}
-              />
-            )}
-
-            {activeScreen === "navigate" && (
-              <ActiveNavigationPanel
-                plan={routeClosedByPosko || poskoHydrating ? null : evacuationPlan}
-                routingLoading={routingLoading || poskoHydrating || Boolean(routeClosedByPosko && !routingError)}
-                routingError={routingError}
-                voiceEnabled={voiceEnabled}
-                activeSimulationCount={activeScenarioIds.length}
-                selectedTargetShelterId={selectedTargetShelterId}
-                onToggleVoice={() => {
-                  setVoiceEnabled((prev) => {
-                    if (prev) {
-                      stopSpeech();
-                    }
-                    return !prev;
-                  });
-                }}
-                onSpeakInstruction={(text) => {
-                  speakIndonesian(text);
-                }}
-                onSelectAlternativeShelter={handleSelectAlternativeShelter}
-                onOpenReportFromNav={() => {
-                  setReportPin({ lat: userLocation.lat, lng: userLocation.lng });
-                  setActiveScreen("report");
-                }}
-                onEndNavigation={handleEndNavigation}
-                onOpenOfflinePacks={() => setActiveScreen("packs")}
-                onSelectPreset={handleSelectPreset}
-                onResetSimulations={handleResetSimulations}
               />
             )}
 
@@ -1296,6 +1284,37 @@ export function App() {
             ))}
           </nav>
         </div>
+
+        {isNavigating && (
+          <ActiveNavigationPanel
+            plan={routeClosedByPosko || poskoHydrating ? null : evacuationPlan}
+            isOffline={isOffline}
+            routingLoading={graphLoading || routingLoading || poskoHydrating || Boolean(routeClosedByPosko && !routingError)}
+            routingError={navigationError}
+            voiceEnabled={voiceEnabled}
+            activeSimulationCount={activeScenarioIds.length}
+            selectedTargetShelterId={selectedTargetShelterId}
+            onToggleVoice={() => {
+              setVoiceEnabled((prev) => {
+                if (prev) stopSpeech();
+                return !prev;
+              });
+            }}
+            onSpeakInstruction={speakIndonesian}
+            onSelectAlternativeShelter={handleSelectAlternativeShelter}
+            onOpenReportFromNav={() => {
+              stopSpeech();
+              setReportPin({ lat: userLocation.lat, lng: userLocation.lng });
+              setActiveScreen("report");
+            }}
+            onEndNavigation={handleEndNavigation}
+            onOpenOfflinePacks={() => setActiveScreen("packs")}
+            onOpenSimulator={() => setSimulatorOpen(true)}
+            onOpenPosko={() => setPoskoOpen(true)}
+            onSelectPreset={handleSelectPreset}
+            onResetSimulations={handleResetSimulations}
+          />
+        )}
       </main>
 
       <SimulatorPanel

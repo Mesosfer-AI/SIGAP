@@ -20,13 +20,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let state = backend::core::state::AppState::init(config.clone()).await?;
 
-    if let Err(err) = state.sync_all_regions().await {
-        tracing::warn!(
-            error = %err,
-            "initial snapshot sync failed; serving cached/on-demand data"
-        );
-    }
-
     let listener = tokio::net::TcpListener::bind(&config.bind_addr).await?;
     let local_addr = listener.local_addr()?;
 
