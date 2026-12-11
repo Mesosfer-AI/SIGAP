@@ -19,6 +19,7 @@ import type {
   GeoJsonFeature,
   HealthResponse,
   LocationCheckResponse,
+  OfficialKrbZones,
   OutboxReport,
   Position,
   RegionDefinition,
@@ -483,6 +484,7 @@ export function checkLocationOffline(
   lng: number,
   fallbackSnapshot?: UnifiedHazardSnapshot | null,
   fallbackShelters?: readonly ShelterItem[],
+  officialKrbZones?: OfficialKrbZones,
 ): LocationCheckResponse {
   if (!isInIndonesiaBbox(lat, lng)) {
     throw new BffHttpError(
@@ -493,8 +495,22 @@ export function checkLocationOffline(
   }
 
   const matchedTitles: string[] = [];
-  let matchedVolcanoTitle: string | null = null;
   let matchedGroundMovementTitle: string | null = null;
+  let officialKrb: LocationCheckResponse["official_krb"] = null;
+  for (const feature of officialKrbZones?.features ?? []) {
+    const { krb_level, volcano_name, title } = feature.properties;
+    if (
+      (krb_level === 1 || krb_level === 2 || krb_level === 3) &&
+      krb_level > (officialKrb?.indga ?? 0) &&
+      featureContainsPoint(feature, lat, lng)
+    ) {
+      officialKrb = {
+        indga: krb_level,
+        namobj: typeof volcano_name === "string" ? volcano_name : null,
+        remark: typeof title === "string" ? title : null,
+      };
+    }
+  }
 
   const features = fallbackSnapshot?.hazard_polygons?.features ?? [];
   for (const feature of features) {
@@ -509,12 +525,6 @@ export function checkLocationOffline(
     matchedTitles.push(title);
 
     const hType = String(props.hazard_type ?? "");
-    if (
-      (hType === "VOLCANO_EXCLUSION_RADIUS" || hType === "VOLCANO_SECTOR_HAZARD") &&
-      !matchedVolcanoTitle
-    ) {
-      matchedVolcanoTitle = title;
-    }
     if (hType === "GROUND_MOVEMENT" && !matchedGroundMovementTitle) {
       matchedGroundMovementTitle = title;
     }
@@ -545,13 +555,7 @@ export function checkLocationOffline(
     lng,
     provinsi: null,
     kab_kota: null,
-    official_krb: matchedVolcanoTitle
-      ? {
-          namobj: fallbackSnapshot?.volcano_summary.name ?? "Gunung Api",
-          indga: fallbackSnapshot?.volcano_summary.status_level ?? null,
-          remark: `${matchedVolcanoTitle} (hasil pemeriksaan snapshot offline)`,
-        }
-      : null,
+    official_krb: officialKrb,
     provisional_advisory: null,
     ground_movement: matchedGroundMovementTitle
       ? {
@@ -564,6 +568,7 @@ export function checkLocationOffline(
     earthquake: null,
     tsunami: null,
     offline_fallback: true,
+    offline_has_official_krb: Boolean(officialKrbZones),
     offline_matching_hazards: matchedTitles,
     nearest_shelter: nearestShelter,
   };
@@ -574,6 +579,7 @@ export async function checkLocation(
   lng: number,
   fallbackSnapshot?: UnifiedHazardSnapshot | null,
   fallbackShelters?: readonly ShelterItem[],
+  officialKrbZones?: OfficialKrbZones,
 ): Promise<LocationCheckResponse> {
   if (!isInIndonesiaBbox(lat, lng)) {
     throw new BffHttpError(
@@ -591,7 +597,7 @@ export async function checkLocation(
     if (err instanceof BffHttpError && err.status === 400) {
       throw err;
     }
-    return checkLocationOffline(lat, lng, fallbackSnapshot, fallbackShelters);
+    return checkLocationOffline(lat, lng, fallbackSnapshot, fallbackShelters, officialKrbZones);
   }
 }
 

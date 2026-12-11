@@ -51,6 +51,10 @@ pub struct RegionPackManifest {
     /// Sample OSM road network graph JSON used for client-side evacuation routing.
     #[schema(value_type = Object)]
     pub road_graph_sample: serde_json::Value,
+    /// PVMBG KRB zoning with edition and routing actions, available independently of live MAGMA feeds.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schema(value_type = Option<Object>)]
+    pub official_krb_zones: Option<serde_json::Value>,
     pub notes: String,
 }
 

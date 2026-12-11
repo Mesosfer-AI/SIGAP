@@ -14,6 +14,7 @@ import {
   equirectangularDistanceM,
   findContainingHardBlockIds,
   haversineDistanceM,
+  OFFICIAL_VOLCANO_KRB,
 } from "./geometry";
 
 const NODE_GRID_DIM = 64;
@@ -53,6 +54,7 @@ export interface CompiledRoadGraph {
   edgeBlockActions: Uint8Array;
   edgeBlockHazardIds: (string | null)[];
   edgeBlockHazardTitles: (string | null)[];
+  edgeDirections: Uint8Array;
   nodeGridBounds: {
     minLng: number;
     minLat: number;
@@ -75,6 +77,7 @@ export interface EvacuationRouteOptions {
   shelters: readonly ShelterItem[];
   targetShelterId?: string | null;
   previousEdgeIds?: readonly string[];
+  closedPoskoEdgeIds?: readonly string[];
   topK?: number;
 }
 
@@ -246,6 +249,7 @@ export function compileRoadGraph(graph: RoadGraph): CompiledRoadGraph {
   const edgeBlockActions = new Uint8Array(edgeCount);
   const edgeBlockHazardIds = new Array<string | null>(edgeCount).fill(null);
   const edgeBlockHazardTitles = new Array<string | null>(edgeCount).fill(null);
+  const edgeDirections = new Uint8Array(edgeCount).fill(3);
 
   let maxSpeedMps =
     Number.isFinite(graph.max_speed_mps) && graph.max_speed_mps > 0
@@ -376,6 +380,7 @@ export function compileRoadGraph(graph: RoadGraph): CompiledRoadGraph {
     edgeBlockActions,
     edgeBlockHazardIds,
     edgeBlockHazardTitles,
+    edgeDirections,
     nodeGridBounds: { minLng, minLat, maxLng, maxLat, spanLng, spanLat },
     nodeGridCells,
   };
@@ -488,6 +493,8 @@ export function applyHazardsToGraph(
   const edgeBlockActions = compiled.edgeBlockActions;
   const edgeBlockHazardIds = compiled.edgeBlockHazardIds;
   const edgeBlockHazardTitles = compiled.edgeBlockHazardTitles;
+  const edgeDirections = compiled.edgeDirections;
+  edgeDirections.fill(3);
 
   if (hazards.length === 0) {
     edgeMultipliers.fill(1.0);
@@ -549,11 +556,12 @@ export function applyHazardsToGraph(
       ESCAPE_PENALTY_MULTIPLIER,
     );
 
-    edgeMultipliers[e] = result.multiplier;
+    edgeDirections[e] = result.egressDirections ?? 3;
+    edgeMultipliers[e] = edgeDirections[e] === 0 ? Number.POSITIVE_INFINITY : result.multiplier;
     edgeBlockHazardIds[e] = result.primaryHazardId;
     edgeBlockHazardTitles[e] = result.primaryHazardTitle;
 
-    if (result.action === "HARD_BLOCK") {
+    if (result.action === "HARD_BLOCK" || edgeDirections[e] === 0) {
       edgeBlockActions[e] = EDGE_ACTION_HARD_BLOCK;
       blockedEdgesCount += 1;
     } else if (result.action === "SOFT_PENALTY") {
@@ -921,7 +929,7 @@ function buildRerouteReason(
     if (changed) {
       return `Rute dialihkan untuk menghindari ${softRoad} yang terdampak (${softHazardTitle}).`;
     }
-    return `Peringatan bahaya aktif pada ${softRoad} (${softHazardTitle}); gunakan masker dan kurangi kecepatan.`;
+    return `Peringatan bahaya aktif pada ${softRoad} (${softHazardTitle}).`;
   }
 
   return null;
@@ -938,10 +946,31 @@ function findStartContainingHardBlocks(
   for (const id of findContainingHardBlockIds(startLat, startLng, hazards)) {
     ids.add(id);
   }
-  for (const id of findContainingHardBlockIds(nodeLat, nodeLng, hazards)) {
+  // A graph snap into KRB III cannot turn a GPS position outside it into an evacuation origin.
+  const snappedHazards = hazards.filter((hazard) => hazard.hazardType !== OFFICIAL_VOLCANO_KRB);
+  for (const id of findContainingHardBlockIds(nodeLat, nodeLng, snappedHazards)) {
     ids.add(id);
   }
   return ids;
+}
+
+function applyPoskoClosures(
+  compiled: CompiledRoadGraph,
+  stats: HazardApplicationStats,
+  edgeIds: readonly string[] | undefined,
+): void {
+  for (const edgeId of edgeIds ?? []) {
+    const index = compiled.edgeIdToIndex.get(edgeId);
+    if (index === undefined) continue;
+    const previous = compiled.edgeBlockActions[index];
+    if (previous === EDGE_ACTION_HARD_BLOCK) continue;
+    if (previous !== EDGE_ACTION_CLEAR) stats.penalizedEdgesCount -= 1;
+    stats.blockedEdgesCount += 1;
+    compiled.edgeMultipliers[index] = Number.POSITIVE_INFINITY;
+    compiled.edgeBlockActions[index] = EDGE_ACTION_HARD_BLOCK;
+    compiled.edgeBlockHazardIds[index] = `posko-${edgeId}`;
+    compiled.edgeBlockHazardTitles[index] = "Penutupan terverifikasi posko";
+  }
 }
 
 interface SearchOutcome {
@@ -976,6 +1005,7 @@ function runShortestPathSearch(
   const adjNext = compiled.adjNext;
   const edgeBaseCostSec = compiled.edgeBaseCostSec;
   const edgeMultipliers = compiled.edgeMultipliers;
+  const edgeDirections = compiled.edgeDirections;
 
   const useAStar = astarGoalIdx !== null;
   const goalLat = useAStar ? nodeLats[astarGoalIdx] : 0;
@@ -1037,7 +1067,7 @@ function runShortestPathSearch(
       }
       const eIdx = adjEdge[h];
       const mult = edgeMultipliers[eIdx];
-      if (!Number.isFinite(mult)) {
+      if (!Number.isFinite(mult) || (edgeDirections[eIdx] & (1 << adjDir[h])) === 0) {
         continue;
       }
       const stepCost = edgeBaseCostSec[eIdx] * mult;
@@ -1122,6 +1152,7 @@ export function computeEvacuationPlan(
     );
     if (!match) {
       const stats = applyHazardsToGraph(compiled, hazards);
+      applyPoskoClosures(compiled, stats, options.closedPoskoEdgeIds);
       return {
         mode: "single_target_astar",
         startNodeId: snappedStart.nodeId,
@@ -1165,6 +1196,7 @@ export function computeEvacuationPlan(
     hazards,
     escapedFromHazard ? startContainingBlocks : undefined,
   );
+  applyPoskoClosures(compiled, stats, options.closedPoskoEdgeIds);
 
   const outcome =
     targetLimit > 0

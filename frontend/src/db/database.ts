@@ -81,6 +81,7 @@ export async function saveRegionPackOffline(
     pmtiles_bytes: pmtilesBytes,
     graph_bytes: graphBytes,
     shelters_count: manifest.shelters.length,
+    official_krb_zones: manifest.official_krb_zones,
     notes: manifest.notes,
     downloaded_at: now,
   };

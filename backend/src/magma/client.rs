@@ -6,7 +6,8 @@ use std::time::Duration as StdDuration;
 use chrono::{DateTime, Duration, Utc};
 use reqwest::StatusCode;
 use reqwest::header::{CONTENT_TYPE, HeaderMap, RETRY_AFTER};
-use serde::{Serialize, de::DeserializeOwned};
+use serde::{Deserialize, Serialize, de::DeserializeOwned};
+use tokio::sync::Mutex;
 
 use crate::config::AppConfig;
 use crate::core::error::{AppError, AppResult};
@@ -41,6 +42,29 @@ const WMS_CACHE_TTL_SECS: u64 = 3_600;
 const STALE_CACHE_TTL_SECS: u64 = 86_400;
 
 const PNG_SIGNATURE: &[u8] = b"\x89PNG\r\n\x1a\n";
+const VOLCANO_LIST_CACHE_KEY: &str = "magma:v2:volcano:list";
+
+#[derive(Serialize, Deserialize)]
+#[serde(untagged)]
+enum CachedVolcanoList {
+    Recorded {
+        fetched_at: DateTime<Utc>,
+        volcanoes: Vec<VolcanoItem>,
+    },
+    Legacy(Vec<VolcanoItem>),
+}
+
+impl CachedVolcanoList {
+    fn into_parts(self) -> (Option<DateTime<Utc>>, Vec<VolcanoItem>) {
+        match self {
+            Self::Recorded {
+                fetched_at,
+                volcanoes,
+            } => (Some(fetched_at), volcanoes),
+            Self::Legacy(volcanoes) => (None, volcanoes),
+        }
+    }
+}
 
 #[derive(Clone)]
 pub struct MagmaClient {
@@ -48,6 +72,7 @@ pub struct MagmaClient {
     http: reqwest::Client,
     cache: Arc<RedisCache>,
     token_manager: TokenManager,
+    volcano_list_lock: Arc<Mutex<()>>,
 }
 
 impl fmt::Debug for MagmaClient {
@@ -79,6 +104,7 @@ impl MagmaClient {
             http,
             cache,
             token_manager,
+            volcano_list_lock: Arc::new(Mutex::new(())),
         })
     }
 
@@ -97,14 +123,36 @@ impl MagmaClient {
     }
 
     pub async fn fetch_volcano_list(&self) -> AppResult<Vec<VolcanoItem>> {
+        self.fetch_volcano_catalog()
+            .await
+            .map(|(_, volcanoes)| volcanoes)
+    }
+
+    pub async fn fetch_volcano_catalog(
+        &self,
+    ) -> AppResult<(Option<DateTime<Utc>>, Vec<VolcanoItem>)> {
+        if let Some(cached) = self
+            .read_cached_json::<CachedVolcanoList>(VOLCANO_LIST_CACHE_KEY)
+            .await
+        {
+            return Ok(cached.into_parts());
+        }
+        // The scheduled snapshot and the public catalog share the same cache fill.
+        let _guard = self.volcano_list_lock.lock().await;
         self.get_v2_json(
-            "magma:v2:volcano:list",
+            VOLCANO_LIST_CACHE_KEY,
             self.config.slow_poll_secs,
             "/api/v2/volcano/list",
             &[],
-            parse_volcano_list,
+            |value| {
+                Ok(CachedVolcanoList::Recorded {
+                    volcanoes: parse_volcano_list(value)?,
+                    fetched_at: Utc::now(),
+                })
+            },
         )
         .await
+        .map(CachedVolcanoList::into_parts)
     }
 
     pub async fn fetch_var_list(&self) -> AppResult<Vec<VarItem>> {

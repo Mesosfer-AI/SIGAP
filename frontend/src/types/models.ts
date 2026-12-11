@@ -115,6 +115,11 @@ export interface GeoJsonFeatureCollection<
   features: GeoJsonFeature<G, P>[];
 }
 
+export interface OfficialKrbZones extends GeoJsonFeatureCollection {
+  source: string;
+  edition: number;
+}
+
 export interface UnifiedHazardSnapshot {
   snapshot_id: string;
   region_id: string;
@@ -158,6 +163,7 @@ export interface LocationCheckResponse {
   earthquake: Record<string, unknown> | null;
   tsunami: Record<string, unknown> | null;
   offline_fallback?: boolean;
+  offline_has_official_krb?: boolean;
   offline_matching_hazards?: string[];
   nearest_shelter?: {
     shelter_id: string;
@@ -178,6 +184,24 @@ export interface RegionDefinition {
   pmtiles_bytes: number;
   graph_bytes: number;
   shelters_count: number;
+}
+
+export interface VolcanoCatalogItem {
+  code: string;
+  name: string;
+  province: string | null;
+  regency: string | null;
+  latitude: number | null;
+  longitude: number | null;
+  elevation_m: number | null;
+  activity_level: number | null;
+  has_vona: boolean;
+  region_id: string | null;
+}
+
+export interface VolcanoCatalog {
+  fetched_at: string | null;
+  volcanoes: VolcanoCatalogItem[];
 }
 
 export interface ShelterItem {
@@ -229,6 +253,7 @@ export interface RegionPackManifest {
   pmtiles_available_locally: boolean;
   shelters: ShelterItem[];
   road_graph_sample: RoadGraph;
+  official_krb_zones?: OfficialKrbZones;
   notes: string;
 }
 
@@ -301,6 +326,7 @@ export interface RegionPackRecord {
   pmtiles_bytes: number;
   graph_bytes: number;
   shelters_count: number;
+  official_krb_zones?: OfficialKrbZones;
   notes: string;
   downloaded_at: string;
 }

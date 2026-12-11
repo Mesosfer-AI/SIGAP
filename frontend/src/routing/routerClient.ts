@@ -29,6 +29,7 @@ export interface FindRouteParams {
   hazardCollections: (GeoJsonFeatureCollection | null | undefined)[];
   targetShelterId?: string | null;
   previousEdgeIds?: string[];
+  closedPoskoEdgeIds?: string[];
   topK?: number;
 }
 
@@ -136,6 +137,7 @@ export class OfflineRouterClient {
         shelters: params.shelters,
         targetShelterId: params.targetShelterId,
         previousEdgeIds: params.previousEdgeIds,
+        closedPoskoEdgeIds: params.closedPoskoEdgeIds,
         topK: params.topK,
       });
     }
@@ -151,6 +153,7 @@ export class OfflineRouterClient {
       hazardCollections: params.hazardCollections,
       targetShelterId: params.targetShelterId,
       previousEdgeIds: params.previousEdgeIds,
+      closedPoskoEdgeIds: params.closedPoskoEdgeIds,
       topK: params.topK,
     });
     if (response.type !== "FIND_ROUTE_OK") {

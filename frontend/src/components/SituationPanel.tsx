@@ -88,7 +88,7 @@ export function SituationPanel({
               className="inline-flex min-h-[44px] shrink-0 items-center gap-1 rounded-[4px] border border-[var(--safe)] bg-[var(--safe-bg)] px-2.5 py-1 text-[11px] font-bold text-[var(--safe)]"
             >
               <CheckCircleIcon size={13} />
-              <span>SIAP OFFLINE</span>
+              <span>{packStatus.pack?.official_krb_zones ? "SIAP OFFLINE" : "PETA OFFLINE"}</span>
             </button>
           ) : (
             <button
@@ -292,14 +292,20 @@ export function SituationPanel({
                     className={`font-bold text-right ${
                       locationCheck.official_krb
                         ? "text-[var(--danger)]"
-                        : "text-[var(--safe)]"
+                        : locationCheck.offline_fallback
+                          ? "text-[var(--ink-secondary)]"
+                          : "text-[var(--safe)]"
                     }`}
                   >
                     {locationCheck.official_krb
                       ? locationCheck.official_krb.remark ||
                         locationCheck.official_krb.namobj ||
                         `KRB Indeks ${locationCheck.official_krb.indga ?? "-"}`
-                      : "Di Luar KRB Resmi"}
+                      : locationCheck.offline_fallback
+                        ? locationCheck.offline_has_official_krb
+                          ? "Di luar zonasi KRB tersimpan"
+                          : "Data KRB resmi belum tersimpan"
+                        : "Di Luar KRB Resmi"}
                   </dd>
                 </div>
 

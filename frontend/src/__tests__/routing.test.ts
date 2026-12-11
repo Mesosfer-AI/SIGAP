@@ -226,6 +226,24 @@ afterEach(() => {
 });
 
 describe("Offline Evacuation Routing Engine", () => {
+  test("A verified posko closure blocks the exact road and reopening restores its normal cost", () => {
+    const { graph, shelters } = buildDiamondGraph();
+    const compiled = compileRoadGraph(graph);
+    const options = {
+      startLat: -7.605,
+      startLng: 110.426,
+      shelters,
+      targetShelterId: "tes-pakem",
+    };
+    const baseline = computeEvacuationPlan(compiled, [], options);
+    expect(baseline.selected?.edgeIds).toContain("e-bridge-1");
+
+    const closure = { ...options, closedPoskoEdgeIds: ["e-bridge-1"], previousEdgeIds: baseline.selected?.edgeIds };
+    const rerouted = computeEvacuationPlan(compiled, [], closure);
+    expect(rerouted.selected?.edgeIds).toEqual(["e-east-1", "e-east-2"]);
+    expect(rerouted.rerouteReason).toContain("posko");
+    expect(computeEvacuationPlan(compiled, [], options).selected?.edgeIds).toEqual(baseline.selected?.edgeIds);
+  });
   test("Mode 1 Multi-Target Dijkstra returns Top-3 safest shelters and excludes shelters inside HARD_BLOCK", () => {
     const { graph, shelters } = buildDiamondGraph();
     const compiled = compileRoadGraph(graph);
@@ -695,11 +713,48 @@ describe("Offline Evacuation Routing Engine", () => {
     const { shelters } = buildDiamondGraph();
     const insideResult = checkLocationOffline(-7.55, 110.446, mockSnapshot, shelters);
     expect(insideResult.offline_fallback).toBe(true);
-    expect(insideResult.official_krb).not.toBeNull();
+    expect(insideResult.official_krb).toBeNull();
+    expect(insideResult.offline_has_official_krb).toBe(false);
     expect(insideResult.provisional_advisory).toBeNull();
     expect(insideResult.nearest_shelter).not.toBeNull();
 
+    const checkedKrb = checkLocationOffline(-7.55, 110.446, mockSnapshot, shelters, {
+      type: "FeatureCollection",
+      source: "https://vsi.esdm.go.id/",
+      edition: 2010,
+      features: [{
+        type: "Feature",
+        geometry: circlePolygon(-7.55, 110.446, 0.1),
+        properties: { krb_level: 2, volcano_name: "Merapi", title: "KRB II Gunung Merapi" },
+      }],
+    });
+    expect(checkedKrb.official_krb?.indga).toBe(2);
+    expect(checkedKrb.offline_has_official_krb).toBe(true);
+
     expect(() => checkLocationOffline(37.77, -122.41, mockSnapshot, shelters)).toThrow();
+  });
+
+  test("A start outside official KRB III cannot unlock KRB III by snapping inside", () => {
+    const { graph, shelters } = buildDiamondGraph();
+    const hazards = parseActiveHazards(makeCollection([{
+      type: "Feature",
+      id: "krb-iii",
+      geometry: circlePolygon(-7.605, 110.426, 0.05),
+      properties: { hazard_type: "OFFICIAL_VOLCANO_KRB", routing_action: "HARD_BLOCK" },
+    }]));
+    const compiled = compileRoadGraph(graph);
+    const outside = computeEvacuationPlan(compiled, hazards, {
+      startLat: -7.605, startLng: 110.425, shelters,
+    });
+    expect(outside.startNodeId).toBe(1);
+    expect(outside.escapedFromHazard).toBe(false);
+    expect(outside.selected).toBeNull();
+
+    const inside = computeEvacuationPlan(compiled, hazards, {
+      startLat: -7.605, startLng: 110.426, shelters,
+    });
+    expect(inside.escapedFromHazard).toBe(true);
+    expect(inside.selected).not.toBeNull();
   });
 
   test("OfflineRouterClient falls back seamlessly in-thread when Worker is unavailable", async () => {

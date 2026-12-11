@@ -8,7 +8,8 @@
     "build": "vite build",
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
-    "test": "bun test"
+    "test": "bun test",
+    "posko:qr": "bun scripts/posko-qr.ts"
   },
   "dependencies": {
     "@fontsource/ibm-plex-mono": "^5.1.0",
@@ -16,6 +17,7 @@
     "dexie": "^4.4.7",
     "maplibre-gl": "^6.22.0",
     "pmtiles": "^4.5.0",
+    "qr": "0.7.2",
     "react": "^18.3.1",
     "react-dom": "^18.3.1"
   },

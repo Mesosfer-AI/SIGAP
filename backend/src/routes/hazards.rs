@@ -14,6 +14,7 @@ use crate::core::error::{AppError, AppResult, ErrorResponse};
 use crate::core::state::AppState;
 use crate::hazard::edge_blocking::{classify_edges, verified_report_features};
 use crate::hazard::geometry::is_in_indonesia_bbox;
+use crate::hazard::krb::official_krb_zones;
 use crate::hazard::snapshot::{road_graph_for_region_in_dir, simulation_scenarios};
 use crate::models::region::{EdgeBlock, EdgeBlockResponse, EdgeBlockSummary, SimulationScenario};
 use crate::models::report::VolunteerReport;
@@ -204,6 +205,17 @@ pub async fn get_edge_blocks(
     let reports = verified_reports_or_empty(&state, &region).await;
     merge_verified_report_features(&mut snapshot.hazard_polygons, &reports);
 
+    if let Some(zones) = official_krb_zones(&region, &state.config.pack_dir) {
+        if let (Some(features), Some(krb_features)) = (
+            snapshot
+                .hazard_polygons
+                .get_mut("features")
+                .and_then(serde_json::Value::as_array_mut),
+            zones.get("features").and_then(serde_json::Value::as_array),
+        ) {
+            features.extend(krb_features.iter().cloned());
+        }
+    }
     let graph = road_graph_for_region_in_dir(&region, &state.config.pack_dir);
     let edges = classify_edges(&graph, &snapshot.hazard_polygons);
 

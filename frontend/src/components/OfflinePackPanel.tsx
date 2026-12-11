@@ -337,7 +337,7 @@ export function OfflinePackPanel({
                   {status?.installed && status.hasVectorTiles ? (
                     <span className="inline-flex shrink-0 items-center gap-1 rounded-[4px] border border-[var(--safe)] bg-[var(--safe-bg)] px-2 py-1 text-[11px] font-extrabold text-[var(--safe)]">
                       <CheckCircleIcon size={13} />
-                      SIAP OFFLINE
+                      {status.pack?.official_krb_zones ? "SIAP OFFLINE" : "PETA OFFLINE"}
                     </span>
                   ) : (
                     <span className="shrink-0 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 py-1 text-[11px] font-bold text-[var(--ink-secondary)]">
@@ -379,6 +379,13 @@ export function OfflinePackPanel({
                   <p className="font-telemetry text-[11px] text-[var(--ink-secondary)]">
                     Diunduh: {formatTimestampId(status.pack?.downloaded_at)} · Snapshot:{" "}
                     {formatTimestampId(status.snapshotGeneratedAt)}
+                  </p>
+                )}
+                {status?.installed && (
+                  <p className="text-xs text-[var(--ink-secondary)]">
+                    {status.pack?.official_krb_zones
+                      ? `Zonasi KRB PVMBG ${status.pack.official_krb_zones.edition} tersimpan`
+                      : "Zonasi KRB PVMBG belum tersimpan"}
                   </p>
                 )}
 

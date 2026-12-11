@@ -6,6 +6,7 @@ import type {
 
 export const EARTH_RADIUS_M = 6_371_008.8;
 export const EARTH_RADIUS_KM = 6_371.0088;
+export const OFFICIAL_VOLCANO_KRB = "OFFICIAL_VOLCANO_KRB";
 export const INDONESIA_BBOX: readonly [number, number, number, number] = [
   94.5, -11.5, 141.5, 6.5,
 ];
@@ -14,6 +15,8 @@ const DEG_TO_RAD = Math.PI / 180;
 const RAD_TO_DEG = 180 / Math.PI;
 const DEFAULT_SOFT_PENALTY = 5.0;
 const GRID_DIM = 64;
+const RING_LATITUDE_BINS = 128;
+const LARGE_RING_SEGMENTS = 96;
 const MIN_CIRCLE_STEPS = 8;
 const MIN_SECTOR_STEPS = 4;
 const MIN_RADIUS_KM = 0.01;
@@ -30,6 +33,7 @@ export interface Aabb {
 export interface IndexedPolygon {
   aabb: Aabb;
   rings: Position[][];
+  latitudeIndexes: (RingLatitudeIndex | undefined)[];
 }
 
 export interface ActiveHazard {
@@ -48,6 +52,7 @@ export interface PolylineHazardClassification {
   multiplier: number;
   primaryHazardId: string | null;
   primaryHazardTitle: string | null;
+  egressDirections?: number;
 }
 
 function normalizeLng(lng: number): number {
@@ -251,6 +256,7 @@ export function pointInRing(
   lat: number,
   lng: number,
   ring: readonly Position[],
+  latitudeIndex?: RingLatitudeIndex,
 ): boolean {
   if (!Number.isFinite(lat) || !Number.isFinite(lng) || ring.length < 3) {
     return false;
@@ -258,11 +264,13 @@ export function pointInRing(
   const x = lng;
   const y = lat;
   let inside = false;
-  for (let i = 0, j = ring.length - 1; i < ring.length; j = i, i += 1) {
-    const xi = ring[i][0];
-    const yi = ring[i][1];
-    const xj = ring[j][0];
-    const yj = ring[j][1];
+  const candidates = latitudeIndex?.bins[latitudeBin(y, latitudeIndex)];
+  const count = candidates?.length ?? ring.length;
+  for (let k = 0; k < count; k += 1) {
+    const i = candidates ? candidates[k] : k;
+    const j = (i + 1) % ring.length;
+    const [xi, yi] = ring[i];
+    const [xj, yj] = ring[j];
     if ((yi > y) !== (yj > y) && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) {
       inside = !inside;
     }
@@ -274,15 +282,16 @@ export function pointInPolygon(
   lat: number,
   lng: number,
   rings: readonly (readonly Position[])[],
+  latitudeIndexes?: readonly (RingLatitudeIndex | undefined)[],
 ): boolean {
   if (rings.length === 0) {
     return false;
   }
-  if (!pointInRing(lat, lng, rings[0])) {
+  if (!pointInRing(lat, lng, rings[0], latitudeIndexes?.[0])) {
     return false;
   }
   for (let i = 1; i < rings.length; i += 1) {
-    if (pointInRing(lat, lng, rings[i])) {
+    if (pointInRing(lat, lng, rings[i], latitudeIndexes?.[i])) {
       return false;
     }
   }
@@ -368,6 +377,7 @@ export function segmentsCross(
 export function polylineIntersectsPolygon(
   coords: readonly Position[],
   rings: readonly (readonly Position[])[],
+  latitudeIndexes?: readonly (RingLatitudeIndex | undefined)[],
 ): boolean {
   if (coords.length === 0 || rings.length === 0) {
     return false;
@@ -378,7 +388,7 @@ export function polylineIntersectsPolygon(
     if (!Number.isFinite(lng) || !Number.isFinite(lat)) {
       return false;
     }
-    if (pointInPolygon(lat, lng, rings)) {
+    if (pointInPolygon(lat, lng, rings, latitudeIndexes)) {
       return true;
     }
   }
@@ -391,6 +401,26 @@ export function polylineIntersectsPolygon(
     }
     for (let r = 0; r < rings.length; r += 1) {
       const ring = rings[r];
+      const latitudeIndex = latitudeIndexes?.[r];
+      if (latitudeIndex) {
+        const slack = 1e-6 * Math.max(
+          latitudeIndex.maxSpan,
+          Math.abs(a1[0] - a2[0]),
+          Math.abs(a1[1] - a2[1]),
+        );
+        const first = latitudeBin(Math.min(a1[1], a2[1]) - slack, latitudeIndex);
+        const last = latitudeBin(Math.max(a1[1], a2[1]) + slack, latitudeIndex);
+        for (let bin = first; bin <= last; bin += 1) {
+          const candidates = latitudeIndex.bins[bin];
+          for (let k = 0; k < candidates.length; k += 1) {
+            const segment = candidates[k];
+            if (segmentsCross(a1, a2, ring[segment], ring[segment + 1])) {
+              return true;
+            }
+          }
+        }
+        continue;
+      }
       for (let k = 0; k < ring.length - 1; k += 1) {
         if (segmentsCross(a1, a2, ring[k], ring[k + 1])) {
           return true;
@@ -399,6 +429,42 @@ export function polylineIntersectsPolygon(
     }
   }
   return false;
+}
+
+interface RingLatitudeIndex {
+  minLat: number;
+  binHeight: number;
+  maxSpan: number;
+  bins: number[][];
+}
+
+function latitudeBin(lat: number, index: RingLatitudeIndex): number {
+  return Math.min(RING_LATITUDE_BINS - 1, Math.max(0, Math.floor((lat - index.minLat) / index.binHeight)));
+}
+
+function indexRingByLatitude(ring: readonly Position[]): RingLatitudeIndex | undefined {
+  // Keep the source coordinates intact. Each bin stores only the segments that overlap it.
+  if (ring.length <= LARGE_RING_SEGMENTS) {
+    return undefined;
+  }
+  const bounds = aabbFromRing(ring);
+  if (!bounds || bounds.minLat === bounds.maxLat) {
+    return undefined;
+  }
+  const index: RingLatitudeIndex = {
+    minLat: bounds.minLat,
+    binHeight: (bounds.maxLat - bounds.minLat) / RING_LATITUDE_BINS,
+    maxSpan: Math.max(1, bounds.maxLng - bounds.minLng, bounds.maxLat - bounds.minLat),
+    bins: Array.from({ length: RING_LATITUDE_BINS }, () => []),
+  };
+  for (let s = 0; s < ring.length - 1; s += 1) {
+    const a = latitudeBin(ring[s][1], index);
+    const b = latitudeBin(ring[s + 1][1], index);
+    for (let bin = Math.min(a, b); bin <= Math.max(a, b); bin += 1) {
+      index.bins[bin].push(s);
+    }
+  }
+  return index;
 }
 
 export function aabbFromRing(ring: readonly Position[]): Aabb | null {
@@ -531,7 +597,7 @@ export function parseActiveHazards(
         if (!bounds) {
           continue;
         }
-        indexed.push({ aabb: bounds, rings });
+        indexed.push({ aabb: bounds, rings, latitudeIndexes: rings.map(indexRingByLatitude) });
         envelope = envelope ? aabbUnion(envelope, bounds) : bounds;
       }
       if (!envelope || indexed.length === 0) {
@@ -708,7 +774,7 @@ export class HazardSpatialIndex {
           maxLng >= pa.minLng &&
           minLat <= pa.maxLat &&
           maxLat >= pa.minLat &&
-          polylineIntersectsPolygon(coords, poly.rings)
+          polylineIntersectsPolygon(coords, poly.rings, poly.latitudeIndexes)
         ) {
           hit = true;
           break;
@@ -720,6 +786,13 @@ export class HazardSpatialIndex {
 
       if (hazard.action === "HARD_BLOCK") {
         if (downgradedHardBlockIds && downgradedHardBlockIds.has(hazard.id)) {
+          if (hazard.hazardType === OFFICIAL_VOLCANO_KRB) {
+            const [fromLng, fromLat] = coords[0];
+            const [toLng, toLat] = coords[coords.length - 1];
+            const fromInside = hazard.polygons.some((polygon) => containsPoint(polygon, fromLat, fromLng));
+            const toInside = hazard.polygons.some((polygon) => containsPoint(polygon, toLat, toLng));
+            state.egressDirections = (state.egressDirections ?? 3) & (Number(fromInside) | (Number(toInside) << 1));
+          }
           if (state.action !== "HARD_BLOCK") {
             if (escapePenaltyMultiplier >= state.multiplier || state.action === "CLEAR") {
               state.multiplier = Math.max(state.multiplier, escapePenaltyMultiplier);
@@ -862,21 +935,19 @@ export function findContainingHardBlockIds(
     ) {
       continue;
     }
-    for (let p = 0; p < hazard.polygons.length; p += 1) {
-      const poly = hazard.polygons[p];
-      const pa = poly.aabb;
-      if (
-        lng >= pa.minLng - BOUNDARY_EPS_DEG &&
-        lng <= pa.maxLng + BOUNDARY_EPS_DEG &&
-        lat >= pa.minLat - BOUNDARY_EPS_DEG &&
-        lat <= pa.maxLat + BOUNDARY_EPS_DEG &&
-        (pointInPolygon(lat, lng, poly.rings) ||
-          pointOnPolygonBoundary(lat, lng, poly.rings))
-      ) {
-        ids.push(hazard.id);
-        break;
-      }
+    if (hazard.polygons.some((polygon) => containsPoint(polygon, lat, lng))) {
+      ids.push(hazard.id);
     }
   }
   return ids;
+}
+
+function containsPoint(polygon: IndexedPolygon, lat: number, lng: number): boolean {
+  const bounds = polygon.aabb;
+  return lng >= bounds.minLng - BOUNDARY_EPS_DEG &&
+    lng <= bounds.maxLng + BOUNDARY_EPS_DEG &&
+    lat >= bounds.minLat - BOUNDARY_EPS_DEG &&
+    lat <= bounds.maxLat + BOUNDARY_EPS_DEG &&
+    (pointInPolygon(lat, lng, polygon.rings, polygon.latitudeIndexes) ||
+      pointOnPolygonBoundary(lat, lng, polygon.rings));
 }

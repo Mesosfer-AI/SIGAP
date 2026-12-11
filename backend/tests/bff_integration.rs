@@ -169,6 +169,14 @@ async fn mock_volcano_list(headers: HeaderMap) -> Result<Json<Value>, StatusCode
             "ga_lat_gapi": -8.108,
             "ga_status": 3,
             "has_vona": true
+        },
+        {
+            "ga_code": "IBU",
+            "ga_nama_gapi": "Ibu",
+            "ga_prov_gapi": "Maluku Utara",
+            "ga_status": 2,
+            "ga_lat_gapi": null,
+            "ga_lon_gapi": null
         }
     ])))
 }
@@ -956,6 +964,31 @@ async fn location_check_rejects_coordinates_outside_indonesia_bbox() {
 }
 
 #[tokio::test]
+async fn volcano_catalog_includes_magma_volcanoes_outside_offline_pilots() {
+    let (app, state, _mock) = build_test_app_with_state().await;
+    let quota_after_sync = state.magma.daily_quota_used().await;
+    let (status, _, body) = get_json(&app, "/bff/v1/volcanoes").await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(state.magma.daily_quota_used().await, quota_after_sync);
+    assert!(body["fetched_at"].is_string());
+    let volcanoes = body["volcanoes"].as_array().expect("catalog rows");
+    assert_eq!(volcanoes.len(), 3);
+    let ibu = volcanoes
+        .iter()
+        .find(|item| item["code"] == "IBU")
+        .expect("non-pilot volcano");
+    assert_eq!(ibu["activity_level"], 2);
+    assert_eq!(ibu["province"], "Maluku Utara");
+    assert!(ibu["latitude"].is_null());
+    assert!(ibu["region_id"].is_null());
+    let merapi = volcanoes
+        .iter()
+        .find(|item| item["code"] == "MER")
+        .expect("pilot volcano");
+    assert_eq!(merapi["region_id"], "merapi");
+}
+
+#[tokio::test]
 async fn regions_and_region_pack_endpoints_serve_pilot_packs_and_reject_unknown() {
     let (app, _mock) = build_test_app().await;
 
@@ -1380,6 +1413,7 @@ async fn openapi_spec_endpoints_serve_complete_3_1_document() {
         ("/bff/v1/hazards/edge-blocks", &["get"]),
         ("/bff/v1/hazards/simulations", &["get"]),
         ("/bff/v1/location/check", &["get"]),
+        ("/bff/v1/volcanoes", &["get"]),
         ("/bff/v1/regions", &["get"]),
         ("/bff/v1/regions/{id}/pack", &["get"]),
         ("/packs/{file}", &["get"]),
@@ -1390,7 +1424,7 @@ async fn openapi_spec_endpoints_serve_complete_3_1_document() {
         ("/bff/v1/reports/{report_id}/revoke", &["post"]),
         ("/bff/v1/wms", &["get"]),
     ];
-    assert_eq!(paths.len(), 14);
+    assert_eq!(paths.len(), expected_operations.len());
 
     for &(path, methods) in expected_operations {
         let path_item = paths
@@ -1464,6 +1498,48 @@ async fn swagger_ui_endpoints_serve_html_with_csp_and_openapi_url() {
             "Swagger UI HTML for {uri} must reference /api-docs/openapi.json"
         );
     }
+}
+
+#[tokio::test]
+async fn offline_pack_exposes_krb_two_and_three_with_routing_actions() {
+    let pack_dir = std::env::temp_dir().join(format!("sigap-krb-pack-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir(&pack_dir).expect("create temporary pack directory");
+    let zone = |level, lng| {
+        json!({
+            "type": "Feature",
+            "properties": {"namobj": "SEMERU", "indga": level},
+            "geometry": {"type": "Polygon", "coordinates": [[
+                [lng, -8.10], [112.98, -8.10], [112.98, -8.11], [lng, -8.11], [lng, -8.10]
+            ]]}
+        })
+    };
+    let path = pack_dir.join("semeru.krb.geojson");
+    std::fs::write(
+        &path,
+        json!({
+            "type": "FeatureCollection",
+            "source": "https://vsi.esdm.go.id/",
+            "edition": 2022,
+            "features": [zone(1, 112.92), zone(2, 112.93), zone(3, 112.94)]
+        })
+        .to_string(),
+    )
+    .expect("write synthetic PVMBG-shaped test data");
+    let manifest = backend::hazard::snapshot::build_region_pack_manifest("semeru", &pack_dir)
+        .expect("Semeru pack");
+    std::fs::remove_file(path).expect("remove test fixture");
+    std::fs::remove_dir(pack_dir).expect("remove empty test directory");
+
+    let manifest = serde_json::to_value(manifest).expect("serializable pack");
+    let zones = &manifest["official_krb_zones"];
+    let features = zones["features"]
+        .as_array()
+        .expect("KRB features in the offline pack");
+    assert_eq!(features.len(), 3);
+    assert_eq!(features[0]["properties"]["routing_action"], "INFO_ONLY");
+    assert_eq!(features[1]["properties"]["routing_action"], "SOFT_PENALTY");
+    assert_eq!(features[1]["properties"]["penalty_multiplier"], 5.0);
+    assert_eq!(features[2]["properties"]["routing_action"], "HARD_BLOCK");
 }
 
 #[tokio::test]

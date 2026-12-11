@@ -15,6 +15,7 @@ export interface TopStatusBarProps {
   simulatorOpen: boolean;
   activeSimulationCount: number;
   onToggleSimulator: () => void;
+  onOpenPosko: () => void;
 }
 
 export function TopStatusBar({
@@ -29,6 +30,7 @@ export function TopStatusBar({
   simulatorOpen,
   activeSimulationCount,
   onToggleSimulator,
+  onOpenPosko,
 }: TopStatusBarProps) {
   const simActive = activeSimulationCount > 0 || forcedOffline;
 
@@ -99,6 +101,10 @@ export function TopStatusBar({
           <span className="hidden md:inline-flex items-center rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 py-1 font-telemetry text-[11px] text-[var(--ink-secondary)]">
             Snapshot: {formatTimestampId(snapshotUpdatedAt)}
           </span>
+
+          <button type="button" onClick={onOpenPosko} aria-haspopup="dialog" className="min-h-[44px] rounded-[4px] border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-2.5 text-xs font-bold">
+            Posko
+          </button>
 
           <button
             type="button"

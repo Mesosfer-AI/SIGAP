@@ -39,6 +39,7 @@ export interface EvacuationMapProps {
   selectedShelterId: string | null;
   userLocation: { lat: number; lng: number; label: string };
   hazardCollection: GeoJsonFeatureCollection;
+  poskoClosedLines: GeoJsonFeatureCollection;
   volunteerHazards: GeoJsonFeatureCollection;
   volunteerMarkers: MergedVolunteerMarker[];
   activeRoute: CandidateShelterRoute | null;
@@ -154,6 +155,7 @@ export function EvacuationMap({
   selectedShelterId,
   userLocation,
   hazardCollection,
+  poskoClosedLines,
   volunteerHazards,
   volunteerMarkers,
   activeRoute,
@@ -216,6 +218,7 @@ export function EvacuationMap({
     isOffline,
     layerVisibility,
     splitHazards,
+    poskoClosedLines,
     volunteerHazards,
     roadGraphCollection,
     activeRouteCollection,
@@ -227,6 +230,7 @@ export function EvacuationMap({
     isOffline,
     layerVisibility,
     splitHazards,
+    poskoClosedLines,
     volunteerHazards,
     roadGraphCollection,
     activeRouteCollection,
@@ -254,6 +258,7 @@ export function EvacuationMap({
       isOffline: currentlyOffline,
       layerVisibility: vis,
       splitHazards: hazards,
+      poskoClosedLines: poskoFc,
       volunteerHazards: volHazards,
       roadGraphCollection: graphFc,
       activeRouteCollection: activeFc,
@@ -313,6 +318,7 @@ export function EvacuationMap({
     ensureSource("sigap-hazards-hard", hazards.hard);
     ensureSource("sigap-hazards-soft", hazards.soft);
     ensureSource("sigap-hazards-info", hazards.info);
+    ensureSource("sigap-posko-closures", poskoFc);
     ensureSource("sigap-volunteer-buffers", volHazards);
     ensureSource("sigap-route-previous", prevFc);
     ensureSource("sigap-route-active", activeFc);
@@ -439,6 +445,16 @@ export function EvacuationMap({
           "line-dasharray": [3, 2],
           "line-opacity": 0.92,
         },
+      });
+    }
+
+    if (!map.getLayer("sigap-posko-closure-line")) {
+      map.addLayer({
+        id: "sigap-posko-closure-line",
+        type: "line",
+        source: "sigap-posko-closures",
+        layout: { "line-cap": "round" },
+        paint: { "line-color": "#B91C1C", "line-width": 6 },
       });
     }
 
@@ -578,6 +594,7 @@ export function EvacuationMap({
     syncOverlaysToMap(map);
   }, [
     splitHazards,
+    poskoClosedLines,
     volunteerHazards,
     roadGraphCollection,
     activeRouteCollection,

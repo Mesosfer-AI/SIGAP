@@ -124,8 +124,11 @@ export function ActiveNavigationPanel({
             <AshPlumeIcon size={18} className="mt-0.5 shrink-0" />
             <div className="text-xs font-bold leading-snug">
               <p>
-                Peringatan Abu Vulkanik VONA: rute melintasi zona paparan abu, gunakan masker dan pelindung mata
+                Rute melintasi zona bahaya dengan penalti. Ikuti arahan petugas di lapangan.
               </p>
+              {selected.softPenaltyHazardTitles.some((title) => /\bVONA\b/i.test(title)) && (
+                <p>Abu vulkanik VONA: gunakan masker dan pelindung mata.</p>
+              )}
               {selected.softPenaltyHazardTitles.length > 0 && (
                 <p className="mt-1 font-medium opacity-90">
                   Zona dilintasi: {selected.softPenaltyHazardTitles.join(", ")}

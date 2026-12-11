@@ -11,6 +11,7 @@ use crate::core::error::{AppError, AppResult};
 use crate::hazard::geometry::{
     circle_polygon, is_in_bbox, point_buffer_polygon, sector_wedge_polygon,
 };
+use crate::hazard::krb::official_krb_zones;
 use crate::hazard::parser::{
     GroundMovementClass, ParsedAshPlume, classify_ground_movement, extract_volcano_zones,
     parse_vona_ash_plume, volcano_status_label,
@@ -159,6 +160,7 @@ pub fn build_region_pack_manifest(region_id: &str, pack_dir: &Path) -> Option<Re
         pmtiles_available_locally,
         shelters,
         road_graph_sample,
+        official_krb_zones: official_krb_zones(&region.region_id, pack_dir),
         notes,
     })
 }

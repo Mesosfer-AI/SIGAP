@@ -18,6 +18,7 @@ pub mod health;
 pub mod regions;
 pub mod reports;
 pub mod swagger;
+pub mod volcanoes;
 pub mod wms_proxy;
 
 pub fn router(state: AppState) -> Router {
@@ -31,6 +32,7 @@ pub fn router(state: AppState) -> Router {
         .route("/bff/v1/hazards/edge-blocks", get(hazards::get_edge_blocks))
         .route("/bff/v1/hazards/simulations", get(hazards::get_simulations))
         .route("/bff/v1/location/check", get(hazards::check_location))
+        .route("/bff/v1/volcanoes", get(volcanoes::list_volcanoes))
         .route("/bff/v1/regions", get(regions::list_regions))
         .route("/bff/v1/regions/{id}/pack", get(regions::get_region_pack))
         .route("/packs/{file}", get(regions::serve_pack_asset))

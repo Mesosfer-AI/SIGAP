@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { liveQuery } from "dexie";
 import {
   FALLBACK_REGIONS,
   checkLocation,
@@ -13,6 +14,7 @@ import {
   setForcedOffline,
   submitOrQueueReport,
 } from "./api/bffClient";
+import { useVolcanoCatalog } from "./api/volcanoCatalog";
 import { ActiveNavigationPanel } from "./components/ActiveNavigationPanel";
 import {
   DownloadPackIcon,
@@ -45,6 +47,9 @@ import {
   registerOfflinePmtilesBlob,
   unregisterOfflinePmtilesBlob,
 } from "./map/pmtilesProtocol";
+import { PoskoPanel } from "./posko/PoskoPanel";
+import { readPoskoUpdates, savePoskoUpdates } from "./posko/store";
+import { createPoskoVerifier, poskoGraphId, type PoskoGraphScope, type PoskoUpdate } from "./posko/updates";
 import { routerClient } from "./routing/routerClient";
 import {
   PILOT_PRESET_LOCATIONS,
@@ -52,6 +57,7 @@ import {
   type EvacuationPlanResponse,
   type GeoJsonFeatureCollection,
   type LocationCheckResponse,
+  type OfficialKrbZones,
   type OutboxReport,
   type PilotPresetLocation,
   type RegionDefinition,
@@ -69,6 +75,8 @@ import {
 import { speakIndonesian, stopSpeech } from "./utils/voice";
 
 type ActiveScreen = "situation" | "navigate" | "packs" | "info" | "report";
+const POSKO_PUBLIC_KEY = import.meta.env.VITE_POSKO_PUBLIC_KEY?.trim() ?? "";
+const NO_POSKO_UPDATES: readonly PoskoUpdate[] = [];
 
 function defaultLocationForRegion(regionId: string): {
   lat: number;
@@ -112,12 +120,14 @@ export function App() {
   const [activeScreen, setActiveScreen] = useState<ActiveScreen>("situation");
   const [mobileMapExpanded, setMobileMapExpanded] = useState(false);
   const [simulatorOpen, setSimulatorOpen] = useState(false);
+  const [poskoOpen, setPoskoOpen] = useState(false);
 
   const [browserOnline, setBrowserOnline] = useState<boolean>(() =>
     typeof navigator !== "undefined" ? navigator.onLine !== false : true,
   );
   const [forcedOfflineState, setForcedOfflineState] = useState(false);
   const isOffline = forcedOfflineState || !browserOnline;
+  const volcanoCatalog = useVolcanoCatalog(isOffline);
 
   const [regions, setRegions] = useState<RegionDefinition[]>([...FALLBACK_REGIONS]);
   const [selectedRegionId, setSelectedRegionId] = useState<string>("merapi");
@@ -132,11 +142,40 @@ export function App() {
   const [packError, setPackError] = useState<string | null>(null);
 
   const [roadGraph, setRoadGraph] = useState<RoadGraph | null>(null);
+  const [boundPoskoGraph, setBoundPoskoGraph] = useState<{ graph: RoadGraph; scope: PoskoGraphScope | null } | null>(null);
+  const [savedPosko, setSavedPosko] = useState<{ key: string; updates: PoskoUpdate[] } | null>(null);
+  const poskoScope = boundPoskoGraph?.graph === roadGraph && roadGraph.region_id === selectedRegionId
+    ? boundPoskoGraph.scope
+    : null;
+  const poskoScopeKey = poskoScope ? `posko/${POSKO_PUBLIC_KEY}/${poskoScope.regionId}/${poskoScope.graphId}` : null;
+  const poskoUpdates = savedPosko?.key === poskoScopeKey ? savedPosko.updates : NO_POSKO_UPDATES;
+  const poskoHydrating = Boolean(POSKO_PUBLIC_KEY && globalThis.crypto?.subtle && roadGraph && (
+    boundPoskoGraph?.graph !== roadGraph || (poskoScopeKey && savedPosko?.key !== poskoScopeKey)
+  ));
+  const closedPoskoEdgeIds = useMemo(
+    () => poskoUpdates.filter((update) => update.closed).map((update) => update.edgeId),
+    [poskoUpdates],
+  );
+  const poskoClosedLines = useMemo<GeoJsonFeatureCollection>(() => {
+    const closed = new Set(closedPoskoEdgeIds);
+    const edges = closed.size > 0 ? roadGraph?.edges.filter((edge) => closed.has(edge.id)) ?? [] : [];
+    return {
+      type: "FeatureCollection",
+      features: edges.map((edge) => ({
+        type: "Feature",
+        id: edge.id,
+        geometry: { type: "LineString", coordinates: edge.coordinates },
+        properties: { title: "Ruas ditutup oleh posko" },
+      })),
+    };
+  }, [closedPoskoEdgeIds, roadGraph]);
   const [graphReady, setGraphReady] = useState(false);
   const [graphLoading, setGraphLoading] = useState(false);
   const [shelters, setShelters] = useState<ShelterItem[]>([]);
 
   const [snapshot, setSnapshot] = useState<UnifiedHazardSnapshot | null>(null);
+  const [krbByRegion, setKrbByRegion] = useState<Record<string, OfficialKrbZones>>({});
+  const officialKrbZones = krbByRegion[selectedRegionId];
   const [snapshotLoading, setSnapshotLoading] = useState(false);
   const [snapshotError, setSnapshotError] = useState<string | null>(null);
 
@@ -170,6 +209,7 @@ export function App() {
   const [evacuationPlan, setEvacuationPlan] = useState<EvacuationPlanResponse | null>(
     null,
   );
+  const routeClosedByPosko = evacuationPlan?.selected?.edgeIds.some((id) => closedPoskoEdgeIds.includes(id));
   const [previousBlockedRoute, setPreviousBlockedRoute] =
     useState<CandidateShelterRoute | null>(null);
   const [selectedTargetShelterId, setSelectedTargetShelterId] = useState<string | null>(
@@ -332,6 +372,14 @@ export function App() {
       }
 
       let hasGraphReady = !isRegionChange && graphReadyRef.current;
+      const cachedPack = await db.regionPacks.get(regionId).catch(() => undefined);
+      if (regionLoadSeqRef.current !== seq) {
+        return;
+      }
+      const cachedKrbZones = cachedPack?.official_krb_zones;
+      if (cachedKrbZones) {
+        setKrbByRegion((previous) => ({ ...previous, [regionId]: cachedKrbZones }));
+      }
 
       if (isRegionChange) {
         try {
@@ -430,11 +478,22 @@ export function App() {
           // Keep local outbox reports active.
         });
 
-      const packTask = hasGraphReady
+      const packTask = hasGraphReady && cachedKrbZones
         ? Promise.resolve()
         : fetchRegionPack(regionId)
             .then(async (manifest) => {
               if (regionLoadSeqRef.current !== seq) {
+                return;
+              }
+              const krbZones = manifest.official_krb_zones;
+              if (krbZones) {
+                setKrbByRegion((previous) => ({ ...previous, [regionId]: krbZones }));
+                if (cachedPack) {
+                  await db.regionPacks.update(regionId, { official_krb_zones: krbZones })
+                    .catch(() => undefined);
+                }
+              }
+              if (hasGraphReady || regionLoadSeqRef.current !== seq) {
                 return;
               }
               setShelters(manifest.shelters);
@@ -464,6 +523,47 @@ export function App() {
     void loadRegionData(selectedRegionId, isOffline);
   }, [selectedRegionId, isOffline]);
 
+  useEffect(() => {
+    if (!POSKO_PUBLIC_KEY || !roadGraph || !globalThis.crypto?.subtle) return;
+    let cancelled = false;
+    void poskoGraphId(roadGraph).then((graphId) => {
+      if (!cancelled) {
+        setBoundPoskoGraph({
+          graph: roadGraph,
+          scope: { regionId: roadGraph.region_id, graphId, edgeIds: new Set(roadGraph.edges.map((edge) => edge.id)) },
+        });
+      }
+    }).catch(() => {
+      if (!cancelled) setBoundPoskoGraph({ graph: roadGraph, scope: null });
+    });
+    return () => { cancelled = true; };
+  }, [roadGraph]);
+
+  useEffect(() => {
+    if (!poskoScopeKey) return;
+    const subscription = liveQuery(() => readPoskoUpdates(poskoScopeKey)).subscribe({
+      next: (updates) => setSavedPosko({ key: poskoScopeKey, updates }),
+      error: () => setSavedPosko((current) => current?.key === poskoScopeKey
+        ? current
+        : { key: poskoScopeKey, updates: [] }),
+    });
+    return () => subscription.unsubscribe();
+  }, [poskoScopeKey]);
+
+  const receivePoskoMessages = useCallback(async (messages: string[]) => {
+    if (!poskoScope || !poskoScopeKey) throw new Error("Graf wilayah belum siap untuk pembaruan posko.");
+    if (messages.length === 0) return "Belum ada pembaruan dari posko.";
+    const verify = await createPoskoVerifier(POSKO_PUBLIC_KEY);
+    const results = await Promise.allSettled(messages.map((message) => verify(message, poskoScope)));
+    const accepted = results.flatMap((result) => result.status === "fulfilled" ? [result.value] : []);
+    const firstRejected = results.find((result) => result.status === "rejected");
+    if (accepted.length === 0 && firstRejected) throw firstRejected.reason;
+    const changed = await savePoskoUpdates(poskoScopeKey, accepted);
+    const ignored = messages.length - accepted.length;
+    const outcome = changed > 0 ? `${changed} ruas diperbarui dari posko.` : "Pembaruan valid sudah tersimpan.";
+    return ignored > 0 ? `${outcome} ${ignored} pesan tidak diterapkan.` : outcome;
+  }, [poskoScope, poskoScopeKey]);
+
   const combinedHazardCollection = useMemo<GeoJsonFeatureCollection>(() => {
     const baseFeatures = snapshot?.hazard_polygons.features ?? [];
     const simFeatures = scenarios
@@ -471,9 +571,9 @@ export function App() {
       .flatMap((s) => s.hazard_polygons.features);
     return {
       type: "FeatureCollection",
-      features: [...baseFeatures, ...simFeatures],
+      features: [...baseFeatures, ...(officialKrbZones?.features ?? []), ...simFeatures],
     };
-  }, [snapshot, scenarios, activeScenarioIds]);
+  }, [snapshot, officialKrbZones, scenarios, activeScenarioIds]);
 
   const mergedVolunteerMarkers = useMemo(
     () => mergeVolunteerReports(outboxReports, serverReports, selectedRegionId),
@@ -524,6 +624,7 @@ export function App() {
         userLocation.lng,
         effectiveSnapshotForCheck,
         shelters,
+        officialKrbZones,
       );
       setLocationCheck(result);
     } catch (err) {
@@ -534,7 +635,7 @@ export function App() {
     } finally {
       setLocationLoading(false);
     }
-  }, [userLocation.lat, userLocation.lng, effectiveSnapshotForCheck, shelters]);
+  }, [userLocation.lat, userLocation.lng, effectiveSnapshotForCheck, shelters, officialKrbZones]);
 
   useEffect(() => {
     void runLocationCheck();
@@ -546,6 +647,10 @@ export function App() {
       return;
     }
     if (!graphReady || shelters.length === 0) {
+      return;
+    }
+    if (poskoHydrating) {
+      routeRequestIdRef.current += 1;
       return;
     }
 
@@ -566,6 +671,7 @@ export function App() {
         hazardCollections: [combinedHazardCollection, volunteerHazardCollection],
         targetShelterId: selectedTargetShelterId,
         previousEdgeIds: prevRoute?.edgeIds,
+        closedPoskoEdgeIds,
         topK: 3,
       })
       .then((plan) => {
@@ -620,6 +726,8 @@ export function App() {
     shelters,
     combinedHazardCollection,
     volunteerHazardCollection,
+    closedPoskoEdgeIds,
+    poskoHydrating,
     selectedTargetShelterId,
   ]);
 
@@ -794,6 +902,10 @@ export function App() {
       });
 
       await saveRegionPackOffline(manifest, blob);
+      const krbZones = manifest.official_krb_zones;
+      if (krbZones) {
+        setKrbByRegion((previous) => ({ ...previous, [region.region_id]: krbZones }));
+      }
       registerOfflinePmtilesBlob(region.region_id, blob);
       setOfflinePmtilesRegistered((prev) => ({ ...prev, [region.region_id]: true }));
 
@@ -987,6 +1099,7 @@ export function App() {
         simulatorOpen={simulatorOpen}
         activeSimulationCount={activeScenarioIds.length}
         onToggleSimulator={() => setSimulatorOpen((prev) => !prev)}
+        onOpenPosko={() => setPoskoOpen(true)}
       />
 
       <main className="flex flex-1 min-h-0 flex-col lg:flex-row-reverse overflow-hidden">
@@ -1007,10 +1120,11 @@ export function App() {
             selectedShelterId={evacuationPlan?.selected?.shelter.shelter_id ?? null}
             userLocation={userLocation}
             hazardCollection={combinedHazardCollection}
+            poskoClosedLines={poskoClosedLines}
             volunteerHazards={volunteerHazardCollection}
             volunteerMarkers={mergedVolunteerMarkers}
             activeRoute={
-              activeScreen === "navigate" ? evacuationPlan?.selected ?? null : null
+              activeScreen === "navigate" && !routeClosedByPosko && !poskoHydrating ? evacuationPlan?.selected ?? null : null
             }
             previousBlockedRoute={
               activeScreen === "navigate" ? previousBlockedRoute : null
@@ -1069,8 +1183,8 @@ export function App() {
 
             {activeScreen === "navigate" && (
               <ActiveNavigationPanel
-                plan={evacuationPlan}
-                routingLoading={routingLoading}
+                plan={routeClosedByPosko || poskoHydrating ? null : evacuationPlan}
+                routingLoading={routingLoading || poskoHydrating || Boolean(routeClosedByPosko && !routingError)}
                 routingError={routingError}
                 voiceEnabled={voiceEnabled}
                 activeSimulationCount={activeScenarioIds.length}
@@ -1121,6 +1235,16 @@ export function App() {
                 isOffline={isOffline}
                 onRefresh={() => void loadRegionData(selectedRegionId, isOffline)}
                 onOpenOfflinePacks={() => setActiveScreen("packs")}
+                catalogPanel={{
+                  catalog: volcanoCatalog.catalog,
+                  loading: volcanoCatalog.loading,
+                  error: volcanoCatalog.error,
+                  onRefresh: volcanoCatalog.refresh,
+                  onOpenPack: (regionId) => {
+                    handleSelectRegion(regionId);
+                    setActiveScreen("packs");
+                  },
+                }}
               />
             )}
 
@@ -1186,6 +1310,15 @@ export function App() {
         onSelectPreset={handleSelectPreset}
         onResetAll={handleResetSimulations}
       />
+      {poskoOpen && (
+        <PoskoPanel
+          configured={Boolean(POSKO_PUBLIC_KEY)}
+          graphId={poskoScope?.graphId}
+          updates={poskoUpdates}
+          onMessages={receivePoskoMessages}
+          onClose={() => setPoskoOpen(false)}
+        />
+      )}
     </div>
   );
 }

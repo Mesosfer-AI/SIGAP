@@ -14,6 +14,7 @@ use utoipa::OpenApi;
         crate::routes::hazards::get_edge_blocks,
         crate::routes::hazards::get_simulations,
         crate::routes::hazards::check_location,
+        crate::routes::volcanoes::list_volcanoes,
         crate::routes::regions::list_regions,
         crate::routes::regions::get_region_pack,
         crate::routes::regions::serve_pack_asset,
@@ -32,6 +33,8 @@ use utoipa::OpenApi;
         crate::models::magma::VolcanoKrb,
         crate::models::magma::VolcanoAdvisory,
         crate::models::magma::GroundMovementZone,
+        crate::routes::volcanoes::VolcanoCatalogItem,
+        crate::routes::volcanoes::VolcanoCatalog,
         crate::models::region::RegionDefinition,
         crate::models::region::ShelterItem,
         crate::models::region::RegionPackManifest,
@@ -117,6 +120,7 @@ mod tests {
             ("/bff/v1/hazards/edge-blocks", "get"),
             ("/bff/v1/hazards/simulations", "get"),
             ("/bff/v1/location/check", "get"),
+            ("/bff/v1/volcanoes", "get"),
             ("/bff/v1/regions", "get"),
             ("/bff/v1/regions/{id}/pack", "get"),
             ("/packs/{file}", "get"),
@@ -128,7 +132,9 @@ mod tests {
             ("/bff/v1/reports/{report_id}/revoke", "post"),
             ("/bff/v1/wms", "get"),
         ];
-        assert_eq!(paths.len(), 14);
+        let unique_paths: std::collections::HashSet<_> =
+            expected_operations.iter().map(|(path, _)| *path).collect();
+        assert_eq!(paths.len(), unique_paths.len());
         for (path, method) in expected_operations {
             let item = paths
                 .get(path)

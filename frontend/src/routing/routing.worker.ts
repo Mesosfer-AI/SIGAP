@@ -26,6 +26,7 @@ export type RoutingWorkerRequest =
       hazardCollections: (GeoJsonFeatureCollection | null | undefined)[];
       targetShelterId?: string | null;
       previousEdgeIds?: string[];
+      closedPoskoEdgeIds?: string[];
       topK?: number;
     };
 
@@ -92,6 +93,7 @@ workerScope.onmessage = (event: MessageEvent<RoutingWorkerRequest>) => {
         shelters: req.shelters,
         targetShelterId: req.targetShelterId,
         previousEdgeIds: req.previousEdgeIds,
+        closedPoskoEdgeIds: req.closedPoskoEdgeIds,
         topK: req.topK,
       });
       workerScope.postMessage({

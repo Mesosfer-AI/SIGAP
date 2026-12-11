@@ -2,14 +2,16 @@ import { useState, type KeyboardEvent } from "react";
 import type { UnifiedHazardSnapshot, VisualCameraSummary } from "../types/models";
 import { formatTimestampId } from "../utils/format";
 import { AshPlumeIcon, HazardTriangleIcon, InfoFeedIcon, VolcanoIcon } from "./Icons";
+import { VolcanoCatalogPanel, type VolcanoCatalogPanelProps } from "./VolcanoCatalogPanel";
 
-type InfoTabId = "vona" | "landslide" | "cctv" | "antihoaks";
+type InfoTabId = "vona" | "landslide" | "cctv" | "antihoaks" | "catalog";
 
 const TABS: readonly { id: InfoTabId; label: string }[] = [
   { id: "vona", label: "VONA & VEN" },
   { id: "landslide", label: "Gerakan Tanah" },
   { id: "cctv", label: "CCTV Visual" },
   { id: "antihoaks", label: "Anti-Hoaks" },
+  { id: "catalog", label: "Semua Gunung" },
 ];
 
 export interface PvmbgInfoPanelProps {
@@ -19,6 +21,7 @@ export interface PvmbgInfoPanelProps {
   isOffline: boolean;
   onRefresh: () => void;
   onOpenOfflinePacks: () => void;
+  catalogPanel: Omit<VolcanoCatalogPanelProps, "isOffline">;
 }
 
 function CctvCard({
@@ -90,6 +93,7 @@ export function PvmbgInfoPanel({
   isOffline,
   onRefresh,
   onOpenOfflinePacks,
+  catalogPanel,
 }: PvmbgInfoPanelProps) {
   const [activeTab, setActiveTab] = useState<InfoTabId>("vona");
 
@@ -127,26 +131,26 @@ export function PvmbgInfoPanel({
           <h2 className="text-sm font-extrabold uppercase tracking-wide text-[var(--ink-primary)]">
             Info Resmi PVMBG & Anti-Hoaks
           </h2>
-          <p className="font-telemetry text-[11px] text-[var(--ink-secondary)]">
+          {activeTab !== "catalog" && <p className="font-telemetry text-[11px] text-[var(--ink-secondary)]">
             {isOffline ? "Cache Offline · " : "Snapshot MAGMA · "}
             {formatTimestampId(snapshot?.generated_at)}
-          </p>
+          </p>}
         </div>
 
-        <button
+        {activeTab !== "catalog" && <button
           type="button"
           onClick={onRefresh}
           disabled={isOffline || loading}
           className="inline-flex min-h-[44px] shrink-0 items-center rounded-[4px] border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-3 text-xs font-bold text-[var(--ink-primary)] disabled:opacity-55"
         >
           {loading ? "Memuat..." : "Muat Ulang"}
-        </button>
+        </button>}
       </div>
 
       <div
         role="tablist"
         aria-label="Kategori informasi resmi PVMBG"
-        className="grid grid-cols-2 sm:grid-cols-4 gap-1.5"
+        className="grid grid-cols-2 gap-1.5 sm:grid-cols-5"
       >
         {TABS.map((tab, idx) => {
           const selected = activeTab === tab.id;
@@ -172,13 +176,15 @@ export function PvmbgInfoPanel({
         })}
       </div>
 
-      {loading && !snapshot && (
+      {activeTab === "catalog" && <VolcanoCatalogPanel {...catalogPanel} isOffline={isOffline} />}
+
+      {activeTab !== "catalog" && loading && !snapshot && (
         <div className="rounded-[6px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4 text-xs text-[var(--ink-secondary)]">
           Memuat informasi resmi MAGMA Indonesia (PVMBG)...
         </div>
       )}
 
-      {error && !snapshot && (
+      {activeTab !== "catalog" && error && !snapshot && (
         <div role="alert" className="hazard-tier-hard rounded-[6px] p-3 text-xs space-y-2">
           <p className="font-extrabold">Gagal memuat data PVMBG</p>
           <p>{error}</p>
@@ -203,7 +209,7 @@ export function PvmbgInfoPanel({
         </div>
       )}
 
-      {!loading && !error && !snapshot && (
+      {activeTab !== "catalog" && !loading && !error && !snapshot && (
         <div className="rounded-[6px] border border-[var(--border-strong)] bg-[var(--bg-surface)] p-4 text-xs space-y-2.5">
           <p className="font-extrabold text-[var(--ink-primary)]">
             Belum Ada Snapshot Resmi PVMBG Tersimpan
