@@ -1,0 +1,127 @@
+@import "tailwindcss";
+@import "@fontsource/plus-jakarta-sans/500.css";
+@import "@fontsource/plus-jakarta-sans/600.css";
+@import "@fontsource/plus-jakarta-sans/700.css";
+@import "@fontsource/plus-jakarta-sans/800.css";
+@import "@fontsource/ibm-plex-mono/500.css";
+@import "@fontsource/ibm-plex-mono/600.css";
+@import "maplibre-gl/dist/maplibre-gl.css";
+
+:root,
+[data-theme="light"] {
+  color-scheme: light;
+  --bg-canvas: #f5f3ee;
+  --bg-surface: #ffffff;
+  --bg-elevated: #ebe7df;
+  --ink-primary: #141413;
+  --ink-secondary: #47443e;
+  --ink-inverse: #ffffff;
+  --border-strong: #2d2c2a;
+  --border-subtle: #cfcac0;
+  --danger: #8b1818;
+  --danger-bg: #fee2e2;
+  --safe: #14532d;
+  --safe-bg: #dcfce7;
+  --caution: #78350f;
+  --caution-bg: #fef3c7;
+  --warn: #713f12;
+  --warn-bg: #fef9c3;
+  --focus-ring: #1d4ed8;
+}
+
+[data-theme="dark"] {
+  color-scheme: dark;
+  --bg-canvas: #0f0f0e;
+  --bg-surface: #1a1917;
+  --bg-elevated: #262421;
+  --ink-primary: #f5f3ee;
+  --ink-secondary: #c6c1b7;
+  --ink-inverse: #141413;
+  --border-strong: #57534e;
+  --border-subtle: #33302c;
+  --danger: #fca5a5;
+  --danger-bg: #3b1111;
+  --safe: #86efac;
+  --safe-bg: #0d331e;
+  --caution: #fcd34d;
+  --caution-bg: #3b2408;
+  --warn: #fde047;
+  --warn-bg: #362b06;
+  --focus-ring: #93c5fd;
+}
+
+@layer base {
+  html,
+  body,
+  #root {
+    height: 100%;
+    margin: 0;
+    padding: 0;
+    background-color: var(--bg-canvas);
+    color: var(--ink-primary);
+    font-family: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+  }
+
+  .font-telemetry {
+    font-family: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-variant-numeric: tabular-nums;
+  }
+
+  button,
+  a[href],
+  select,
+  summary,
+  label[for],
+  input[type="checkbox"],
+  input[type="radio"],
+  [role="button"],
+  [role="tab"],
+  [role="switch"] {
+    cursor: pointer;
+  }
+
+  button:disabled,
+  select:disabled,
+  input:disabled,
+  textarea:disabled,
+  a[href][aria-disabled="true"],
+  [aria-disabled="true"] {
+    cursor: not-allowed;
+  }
+
+  :focus-visible {
+    outline: 3px solid var(--focus-ring);
+    outline-offset: 2px;
+  }
+}
+
+.hazard-tier-hard {
+  border: 3px solid var(--danger);
+  background-color: var(--danger-bg);
+  color: var(--danger);
+}
+
+.hazard-tier-soft {
+  border: 2px dashed var(--caution);
+  background-color: var(--caution-bg);
+  color: var(--caution);
+}
+
+.hazard-tier-info {
+  border: 1.5px dotted var(--border-strong);
+  background-color: var(--bg-elevated);
+  color: var(--ink-primary);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

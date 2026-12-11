@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" role="img" aria-label="SIGAP-Rute">
+  <rect width="512" height="512" rx="72" fill="#141413" />
+  <rect x="44" y="44" width="424" height="424" rx="44" fill="none" stroke="#2D2C2A" stroke-width="6" />
+  <rect x="64" y="364" width="384" height="28" rx="4" fill="#B91C1C" />
+  <text
+    x="256"
+    y="302"
+    text-anchor="middle"
+    fill="#F5F3EE"
+    font-family="'Plus Jakarta Sans', 'Segoe UI', Arial, sans-serif"
+    font-weight="800"
+    font-size="212"
+    letter-spacing="-8"
+  >SR</text>
+</svg>

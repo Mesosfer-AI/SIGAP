@@ -1,0 +1,362 @@
+import type { OfflinePackStatus } from "../db/database";
+import {
+  PILOT_PRESET_LOCATIONS,
+  type LocationCheckResponse,
+  type PilotPresetLocation,
+  type RegionDefinition,
+  type UnifiedHazardSnapshot,
+} from "../types/models";
+import { formatCoords, formatDistance, formatTimestampId } from "../utils/format";
+import {
+  CheckCircleIcon,
+  GpsTargetIcon,
+  HazardTriangleIcon,
+  RouteSafeIcon,
+  VolcanoIcon,
+} from "./Icons";
+
+export interface SituationPanelProps {
+  region: RegionDefinition;
+  snapshot: UnifiedHazardSnapshot | null;
+  snapshotLoading: boolean;
+  snapshotError: string | null;
+  activeHazardCount: number;
+  activeSimulationCount: number;
+  packStatus: OfflinePackStatus | null;
+  graphReady: boolean;
+  graphLoading: boolean;
+  userLocation: { lat: number; lng: number; label: string };
+  locationCheck: LocationCheckResponse | null;
+  locationLoading: boolean;
+  locationError: string | null;
+  gpsError: string | null;
+  isOffline: boolean;
+  onStartEvacuation: () => void;
+  onUseGps: () => void;
+  onSelectPreset: (preset: PilotPresetLocation) => void;
+  onRecheckLocation: () => void;
+  onOpenOfflinePacks: () => void;
+  onRetrySnapshot: () => void;
+}
+
+export function SituationPanel({
+  region,
+  snapshot,
+  snapshotLoading,
+  snapshotError,
+  activeHazardCount,
+  activeSimulationCount,
+  packStatus,
+  graphReady,
+  graphLoading,
+  userLocation,
+  locationCheck,
+  locationLoading,
+  locationError,
+  gpsError,
+  isOffline,
+  onStartEvacuation,
+  onUseGps,
+  onSelectPreset,
+  onRecheckLocation,
+  onOpenOfflinePacks,
+  onRetrySnapshot,
+}: SituationPanelProps) {
+  const volcano = snapshot?.volcano_summary ?? null;
+  const isCriticalVolcano = (volcano?.status_level ?? 0) >= 3 || volcano?.vona_color === "RED";
+
+  return (
+    <section aria-label="Peta Situasi dan Pemeriksaan Lokasi" className="space-y-3 p-3">
+      <div className="rounded-[6px] border border-[var(--border-strong)] bg-[var(--bg-surface)] p-3">
+        <div className="flex items-start justify-between gap-2">
+          <div className="flex items-center gap-2 min-w-0">
+            <VolcanoIcon size={18} className="shrink-0 text-[var(--danger)]" />
+            <div className="min-w-0">
+              <h2 className="text-sm font-extrabold text-[var(--ink-primary)] truncate">
+                {volcano ? `G. ${volcano.name.replace(/^G\.\s*/i, "")}` : region.name}
+              </h2>
+              <p className="font-telemetry text-[11px] text-[var(--ink-secondary)]">
+                Update: {formatTimestampId(snapshot?.generated_at)}
+              </p>
+            </div>
+          </div>
+
+          {packStatus?.installed ? (
+            <button
+              type="button"
+              onClick={onOpenOfflinePacks}
+              className="inline-flex min-h-[44px] shrink-0 items-center gap-1 rounded-[4px] border border-[var(--safe)] bg-[var(--safe-bg)] px-2.5 py-1 text-[11px] font-bold text-[var(--safe)]"
+            >
+              <CheckCircleIcon size={13} />
+              <span>SIAP OFFLINE</span>
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={onOpenOfflinePacks}
+              className="inline-flex min-h-[44px] shrink-0 items-center rounded-[4px] border border-[var(--caution)] bg-[var(--caution-bg)] px-2.5 py-1 text-[11px] font-bold text-[var(--caution)]"
+            >
+              Belum Unduh Paket
+            </button>
+          )}
+        </div>
+
+        {snapshotLoading && !snapshot && (
+          <p className="mt-2.5 rounded-[4px] bg-[var(--bg-elevated)] p-2 text-xs text-[var(--ink-secondary)]">
+            Memuat snapshot bahaya resmi MAGMA PVMBG...
+          </p>
+        )}
+
+        {snapshotError && !snapshot && (
+          <div
+            role="alert"
+            className="mt-2.5 rounded-[4px] border border-[var(--danger)] bg-[var(--danger-bg)] p-2.5 text-xs text-[var(--danger)]"
+          >
+            <p className="font-bold">Snapshot bahaya belum tersedia.</p>
+            <p className="mt-0.5">{snapshotError}</p>
+            <button
+              type="button"
+              onClick={onRetrySnapshot}
+              className="mt-2 inline-flex min-h-[44px] items-center rounded-[4px] border border-[var(--danger)] bg-[var(--bg-surface)] px-3 font-bold text-[var(--danger)]"
+            >
+              Coba Muat Ulang
+            </button>
+          </div>
+        )}
+
+        {volcano && (
+          <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
+            <span
+              className={`rounded-[4px] border px-2 py-1 text-xs font-extrabold ${
+                isCriticalVolcano
+                  ? "border-[var(--danger)] bg-[var(--danger-bg)] text-[var(--danger)]"
+                  : "border-[var(--warn)] bg-[var(--warn-bg)] text-[var(--warn)]"
+              }`}
+            >
+              {volcano.status_label}
+            </span>
+            {volcano.vona_color && (
+              <span className="rounded-[4px] border border-[var(--caution)] bg-[var(--caution-bg)] px-2 py-1 font-telemetry text-xs font-extrabold text-[var(--caution)]">
+                VONA {volcano.vona_color}
+              </span>
+            )}
+            <span className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 py-1 font-telemetry text-xs font-semibold text-[var(--ink-secondary)]">
+              {activeHazardCount} zona aktif
+            </span>
+            {activeSimulationCount > 0 && (
+              <span className="rounded-[4px] border-2 border-[var(--danger)] bg-[var(--danger-bg)] px-2 py-1 text-xs font-extrabold text-[var(--danger)]">
+                SIMULASI AKTIF
+              </span>
+            )}
+          </div>
+        )}
+      </div>
+
+      <button
+        type="button"
+        onClick={onStartEvacuation}
+        disabled={graphLoading}
+        className="flex min-h-[56px] w-full items-center justify-center gap-2.5 rounded-[6px] border-2 border-[var(--border-strong)] bg-[var(--danger)] px-4 py-3 text-base font-extrabold tracking-wide text-[var(--ink-inverse)] shadow-sm transition-opacity hover:opacity-95 disabled:opacity-60"
+      >
+        <RouteSafeIcon size={22} />
+        <span>
+          {graphLoading
+            ? "MEMUAT GRAF JALAN EVAKUASI..."
+            : graphReady
+              ? "EVAKUASI SEKARANG"
+              : "EVAKUASI SEKARANG (MUAT GRAF)"}
+        </span>
+      </button>
+
+      {!graphReady && !graphLoading && isOffline && (
+        <div className="rounded-[6px] border border-[var(--caution)] bg-[var(--caution-bg)] p-2.5 text-xs text-[var(--caution)]">
+          <p className="font-bold">Graf jalan wilayah ini belum tersimpan di perangkat.</p>
+          <button
+            type="button"
+            onClick={onOpenOfflinePacks}
+            className="mt-1.5 inline-flex min-h-[44px] items-center rounded-[4px] border border-[var(--caution)] bg-[var(--bg-surface)] px-3 font-bold text-[var(--caution)]"
+          >
+            Buka Paket Offline
+          </button>
+        </div>
+      )}
+
+      <div className="rounded-[6px] border border-[var(--border-strong)] bg-[var(--bg-surface)] p-3 space-y-3">
+        <div className="flex items-start justify-between gap-2">
+          <div>
+            <h2 className="text-sm font-extrabold text-[var(--ink-primary)]">
+              Status Keamanan Lokasi Anda
+            </h2>
+            <p className="mt-0.5 text-xs text-[var(--ink-secondary)]">
+              {userLocation.label} ·{" "}
+              <span className="font-telemetry">
+                {formatCoords(userLocation.lat, userLocation.lng)}
+              </span>
+            </p>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap gap-2">
+          <button
+            type="button"
+            onClick={onUseGps}
+            className="inline-flex min-h-[44px] items-center gap-1.5 rounded-[4px] border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-3 text-xs font-bold text-[var(--ink-primary)] hover:bg-[var(--bg-canvas)]"
+          >
+            <GpsTargetIcon size={15} />
+            <span>Gunakan GPS</span>
+          </button>
+          <button
+            type="button"
+            onClick={onRecheckLocation}
+            disabled={locationLoading}
+            className="inline-flex min-h-[44px] items-center rounded-[4px] border border-[var(--border-strong)] bg-[var(--bg-surface)] px-3 text-xs font-bold text-[var(--ink-primary)] hover:bg-[var(--bg-elevated)] disabled:opacity-60"
+          >
+            {locationLoading ? "Memeriksa..." : "Cek Ulang Lokasi"}
+          </button>
+        </div>
+
+        {gpsError && (
+          <p role="alert" className="rounded-[4px] bg-[var(--caution-bg)] px-2.5 py-1.5 text-xs font-semibold text-[var(--caution)]">
+            {gpsError}
+          </p>
+        )}
+
+        <div>
+          <p className="mb-1.5 text-[11px] font-bold uppercase tracking-wide text-[var(--ink-secondary)]">
+            Preset Titik Pilot Lapangan
+          </p>
+          <div className="flex flex-wrap gap-1.5">
+            {PILOT_PRESET_LOCATIONS.map((preset) => {
+              const isSelected =
+                Math.abs(userLocation.lat - preset.lat) < 0.0005 &&
+                Math.abs(userLocation.lng - preset.lng) < 0.0005;
+              return (
+                <button
+                  key={preset.id}
+                  type="button"
+                  onClick={() => onSelectPreset(preset)}
+                  aria-pressed={isSelected}
+                  className={`min-h-[44px] rounded-[4px] border px-3 text-xs font-bold ${
+                    isSelected
+                      ? "border-[var(--border-strong)] bg-[var(--ink-primary)] text-[var(--bg-surface)]"
+                      : "border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--ink-primary)] hover:border-[var(--border-strong)]"
+                  }`}
+                >
+                  {preset.label}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {locationLoading && (
+          <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-2.5 text-xs text-[var(--ink-secondary)]">
+            Memeriksa posisi terhadap poligon KRB resmi PVMBG dan gerakan tanah...
+          </div>
+        )}
+
+        {!locationLoading && locationError && (
+          <div
+            role="alert"
+            className="rounded-[4px] border border-[var(--danger)] bg-[var(--danger-bg)] p-2.5 text-xs text-[var(--danger)]"
+          >
+            <p className="font-bold">Gagal memeriksa keamanan lokasi</p>
+            <p className="mt-0.5">{locationError}</p>
+          </div>
+        )}
+
+        {!locationLoading && !locationError && !locationCheck && (
+          <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-2.5 text-xs text-[var(--ink-secondary)]">
+            Belum ada hasil pemeriksaan lokasi. Tekan Cek Ulang Lokasi untuk memeriksa zona bahaya.
+          </div>
+        )}
+
+        {!locationLoading && !locationError && locationCheck && (
+          <div className="space-y-2.5">
+            <div className="rounded-[4px] border border-[var(--border-strong)] bg-[var(--bg-elevated)] p-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <h3 className="text-xs font-extrabold uppercase tracking-wide text-[var(--ink-primary)]">
+                  Zona Resmi PVMBG
+                </h3>
+                {locationCheck.offline_fallback && (
+                  <span className="rounded-[4px] border border-[var(--caution)] bg-[var(--caution-bg)] px-1.5 py-0.5 text-[10px] font-bold text-[var(--caution)]">
+                    Evaluasi Poligon Snapshot Lokal (Offline)
+                  </span>
+                )}
+              </div>
+
+              <dl className="mt-2 grid grid-cols-1 gap-1.5 text-xs">
+                <div className="flex items-baseline justify-between gap-2">
+                  <dt className="text-[var(--ink-secondary)]">Status KRB Gunung Api</dt>
+                  <dd
+                    className={`font-bold text-right ${
+                      locationCheck.official_krb
+                        ? "text-[var(--danger)]"
+                        : "text-[var(--safe)]"
+                    }`}
+                  >
+                    {locationCheck.official_krb
+                      ? locationCheck.official_krb.remark ||
+                        locationCheck.official_krb.namobj ||
+                        `KRB Indeks ${locationCheck.official_krb.indga ?? "-"}`
+                      : "Di Luar KRB Resmi"}
+                  </dd>
+                </div>
+
+                <div className="flex items-baseline justify-between gap-2">
+                  <dt className="text-[var(--ink-secondary)]">Kerentanan Gerakan Tanah</dt>
+                  <dd className="font-bold text-right text-[var(--ink-primary)]">
+                    {locationCheck.ground_movement?.unsur ||
+                      locationCheck.ground_movement?.zona ||
+                      "Tidak Terdeteksi Zona Aktif"}
+                  </dd>
+                </div>
+
+                <div className="flex items-baseline justify-between gap-2">
+                  <dt className="text-[var(--ink-secondary)]">Wilayah Administratif</dt>
+                  <dd className="font-semibold text-right text-[var(--ink-primary)]">
+                    {locationCheck.kab_kota || locationCheck.provinsi
+                      ? [locationCheck.kab_kota, locationCheck.provinsi]
+                          .filter(Boolean)
+                          .join(", ")
+                      : locationCheck.offline_fallback
+                        ? "Evaluasi Poligon Snapshot Lokal (Offline)"
+                        : "Tidak tersedia"}
+                  </dd>
+                </div>
+
+                {locationCheck.nearest_shelter && (
+                  <div className="flex items-baseline justify-between gap-2 border-t border-[var(--border-subtle)] pt-1.5">
+                    <dt className="text-[var(--ink-secondary)]">TES Terdekat (Garis Lurus)</dt>
+                    <dd className="font-semibold text-right text-[var(--safe)]">
+                      {locationCheck.nearest_shelter.name} (
+                      <span className="font-telemetry">
+                        {formatDistance(locationCheck.nearest_shelter.distance_m)}
+                      </span>
+                      )
+                    </dd>
+                  </div>
+                )}
+              </dl>
+            </div>
+
+            {locationCheck.provisional_advisory && (
+              <div className="hazard-tier-info rounded-[4px] p-2.5 text-xs">
+                <div className="flex items-center gap-1.5 font-extrabold text-[var(--ink-primary)]">
+                  <HazardTriangleIcon size={15} className="shrink-0 text-[var(--caution)]" />
+                  <h3>Pemodelan Provisional (volcano_advisory)</h3>
+                </div>
+                <p className="mt-1 font-semibold text-[var(--ink-primary)]">
+                  {locationCheck.provisional_advisory.remark}
+                </p>
+                <p className="mt-1.5 rounded-[4px] border border-[var(--caution)] bg-[var(--caution-bg)] px-2 py-1 text-[11px] font-extrabold text-[var(--caution)]">
+                  Informasi pemodelan provisional (indga: 0) - BUKAN tingkat KRB resmi PVMBG
+                </p>
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+    </section>
+  );
+}
