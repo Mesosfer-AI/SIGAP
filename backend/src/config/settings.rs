@@ -1,7 +1,11 @@
 use std::fmt;
+use std::path::{Path, PathBuf};
 
 const DEFAULT_BIND_ADDR: &str = "0.0.0.0:8080";
 const DEFAULT_MAGMA_BASE_URL: &str = "https://vsi.esdm.go.id/data";
+const DEFAULT_PACK_DIR: &str = "./data/packs";
+const WORKSPACE_PACK_DIR: &str = "./backend/data/packs";
+const TEST_PACK_DIR: &str = "./nonexistent-test-packs";
 const DEFAULT_CAP_POLL_SECS: u64 = 90;
 const DEFAULT_FAST_POLL_SECS: u64 = 300;
 const DEFAULT_MEDIUM_POLL_SECS: u64 = 900;
@@ -16,6 +20,7 @@ pub struct AppConfig {
     pub report_admin_token: Option<String>,
     pub database_url: Option<String>,
     pub redis_url: Option<String>,
+    pub pack_dir: PathBuf,
     pub cap_poll_secs: u64,
     pub fast_poll_secs: u64,
     pub medium_poll_secs: u64,
@@ -34,6 +39,7 @@ impl AppConfig {
             report_admin_token: opt_env("REPORT_ADMIN_TOKEN"),
             database_url: opt_env("DATABASE_URL"),
             redis_url: opt_env("REDIS_URL"),
+            pack_dir: resolve_pack_dir(opt_env("REGION_PACK_DIR")),
             cap_poll_secs: DEFAULT_CAP_POLL_SECS,
             fast_poll_secs: DEFAULT_FAST_POLL_SECS,
             medium_poll_secs: DEFAULT_MEDIUM_POLL_SECS,
@@ -55,6 +61,7 @@ impl AppConfig {
             report_admin_token: None,
             database_url: None,
             redis_url: None,
+            pack_dir: PathBuf::from(TEST_PACK_DIR),
             cap_poll_secs: DEFAULT_CAP_POLL_SECS,
             fast_poll_secs: DEFAULT_FAST_POLL_SECS,
             medium_poll_secs: DEFAULT_MEDIUM_POLL_SECS,
@@ -73,11 +80,23 @@ impl fmt::Debug for AppConfig {
             .field("report_admin_token", &redact_opt(&self.report_admin_token))
             .field("database_url", &redact_opt(&self.database_url))
             .field("redis_url", &redact_opt(&self.redis_url))
+            .field("pack_dir", &self.pack_dir)
             .field("cap_poll_secs", &self.cap_poll_secs)
             .field("fast_poll_secs", &self.fast_poll_secs)
             .field("medium_poll_secs", &self.medium_poll_secs)
             .field("slow_poll_secs", &self.slow_poll_secs)
             .finish()
+    }
+}
+
+fn resolve_pack_dir(configured: Option<String>) -> PathBuf {
+    if let Some(path) = configured {
+        return PathBuf::from(path);
+    }
+    if Path::new(DEFAULT_PACK_DIR).is_dir() || !Path::new(WORKSPACE_PACK_DIR).is_dir() {
+        PathBuf::from(DEFAULT_PACK_DIR)
+    } else {
+        PathBuf::from(WORKSPACE_PACK_DIR)
     }
 }
 
@@ -117,6 +136,7 @@ mod tests {
         assert!(cfg.report_admin_token.is_none());
         assert!(cfg.database_url.is_none());
         assert!(cfg.redis_url.is_none());
+        assert_eq!(cfg.pack_dir, PathBuf::from("./nonexistent-test-packs"));
         assert_eq!(cfg.cap_poll_secs, 90);
         assert_eq!(cfg.fast_poll_secs, 300);
         assert_eq!(cfg.medium_poll_secs, 900);
@@ -180,6 +200,7 @@ mod tests {
         assert!(default_debug.contains("magma_secret_key: None"));
         assert!(default_debug.contains("database_url: None"));
         assert!(default_debug.contains("redis_url: None"));
+        assert!(default_debug.contains("pack_dir: \"./nonexistent-test-packs\""));
         assert!(default_debug.contains("0.0.0.0:8080"));
 
         cfg.magma_app_id = Some("public-app-id".to_owned());
@@ -200,5 +221,20 @@ mod tests {
         assert!(populated_debug.contains("report_admin_token: Some(\"[REDACTED]\")"));
         assert!(populated_debug.contains("database_url: Some(\"[REDACTED]\")"));
         assert!(populated_debug.contains("redis_url: Some(\"[REDACTED]\")"));
+        assert!(populated_debug.contains("pack_dir: \"./nonexistent-test-packs\""));
+    }
+
+    #[test]
+    fn resolve_pack_dir_prefers_explicit_override_and_falls_back_cleanly() {
+        assert_eq!(
+            resolve_pack_dir(Some("/var/sigap/packs".to_owned())),
+            PathBuf::from("/var/sigap/packs")
+        );
+
+        let fallback = resolve_pack_dir(None);
+        assert!(
+            fallback == Path::new(DEFAULT_PACK_DIR) || fallback == Path::new(WORKSPACE_PACK_DIR),
+            "unexpected fallback pack_dir: {fallback:?}"
+        );
     }
 }

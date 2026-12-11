@@ -16,6 +16,7 @@ use utoipa::OpenApi;
         crate::routes::hazards::check_location,
         crate::routes::regions::list_regions,
         crate::routes::regions::get_region_pack,
+        crate::routes::regions::serve_pack_asset,
         crate::routes::regions::list_provinces,
         crate::routes::regions::list_cities,
         crate::routes::reports::create_report,
@@ -118,6 +119,7 @@ mod tests {
             ("/bff/v1/location/check", "get"),
             ("/bff/v1/regions", "get"),
             ("/bff/v1/regions/{id}/pack", "get"),
+            ("/packs/{file}", "get"),
             ("/bff/v1/areas/provinces", "get"),
             ("/bff/v1/areas/provinces/{province_id}/cities", "get"),
             ("/bff/v1/reports", "get"),
@@ -126,7 +128,7 @@ mod tests {
             ("/bff/v1/reports/{report_id}/revoke", "post"),
             ("/bff/v1/wms", "get"),
         ];
-        assert_eq!(paths.len(), 13);
+        assert_eq!(paths.len(), 14);
         for (path, method) in expected_operations {
             let item = paths
                 .get(path)

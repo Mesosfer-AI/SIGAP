@@ -1,5 +1,7 @@
-use std::collections::HashSet;
-use std::path::Path;
+use std::collections::{HashMap, HashSet};
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, OnceLock, RwLock};
+use std::time::SystemTime;
 
 use chrono::{DateTime, Utc};
 use geojson::{Feature, FeatureCollection, Geometry, feature::Id as GeoJsonId};
@@ -66,7 +68,7 @@ pub fn supported_regions() -> Vec<RegionDefinition> {
             version: PACK_VERSION.to_owned(),
             pmtiles_bytes: 24_500_000,
             graph_bytes: 3_800_000,
-            shelters_count: 5,
+            shelters_count: 15,
         },
         RegionDefinition {
             region_id: "semeru".to_owned(),
@@ -79,9 +81,28 @@ pub fn supported_regions() -> Vec<RegionDefinition> {
             version: PACK_VERSION.to_owned(),
             pmtiles_bytes: 22_400_000,
             graph_bytes: 3_400_000,
-            shelters_count: 5,
+            shelters_count: 15,
         },
     ]
+}
+
+pub fn supported_regions_in_dir(pack_dir: &Path) -> Vec<RegionDefinition> {
+    let mut regions = supported_regions();
+    for region in &mut regions {
+        let pmtiles_path = pack_dir.join(format!("{}.pmtiles", region.region_id));
+        if let Ok(meta) = std::fs::metadata(&pmtiles_path)
+            && meta.is_file()
+        {
+            region.pmtiles_bytes = meta.len();
+        }
+        let graph_path = pack_dir.join(format!("{}.graph.json", region.region_id));
+        if let Ok(meta) = std::fs::metadata(&graph_path)
+            && meta.is_file()
+        {
+            region.graph_bytes = meta.len();
+        }
+    }
+    regions
 }
 
 pub fn find_region(region_id: &str) -> Option<RegionDefinition> {
@@ -104,19 +125,29 @@ pub fn build_region_pack_manifest(region_id: &str, pack_dir: &Path) -> Option<Re
     let pmtiles_path = pack_dir.join(format!("{}.pmtiles", region.region_id));
     let pmtiles_available_locally = pmtiles_path.is_file();
     let pmtiles_url = format!("/packs/{}.pmtiles", region.region_id);
+    let graph_file = format!("{}.graph.json", region.region_id);
     let shelters = shelters_for_region(&region.region_id);
-    let road_graph_sample = sample_road_graph(&region.region_id);
+    let (road_graph, graph_available_locally) =
+        load_road_graph_with_source(&region.region_id, pack_dir);
+    let road_graph_sample = (*road_graph).clone();
 
-    let notes = if pmtiles_available_locally {
-        format!(
-            "Local PMTiles archive is ready at {pmtiles_url} for {} along with curated BPBD shelters and sample OSM road graph.",
+    let notes = match (pmtiles_available_locally, graph_available_locally) {
+        (true, true) => format!(
+            "Local PMTiles archive is ready at {pmtiles_url} and full OSM road graph ({graph_file}) is provisioned for {} along with curated BPBD shelters.",
             region.name
-        )
-    } else {
-        format!(
-            "PMTiles archive at {pmtiles_url} is not yet provisioned for {}; sample OSM road graph and curated BPBD shelters are included for immediate Web Worker routing.",
+        ),
+        (true, false) => format!(
+            "Local PMTiles archive is ready at {pmtiles_url} for {}; full OSM road graph ({graph_file}) is not yet provisioned, so sample OSM road graph and curated BPBD shelters are included.",
             region.name
-        )
+        ),
+        (false, true) => format!(
+            "PMTiles archive at {pmtiles_url} is not yet provisioned for {}; full OSM road graph ({graph_file}) and curated BPBD shelters are provisioned for immediate Web Worker routing.",
+            region.name
+        ),
+        (false, false) => format!(
+            "PMTiles archive at {pmtiles_url} and full OSM road graph ({graph_file}) are not yet provisioned for {}; sample OSM road graph and curated BPBD shelters are included for immediate Web Worker routing.",
+            region.name
+        ),
     };
 
     Some(RegionPackManifest {
@@ -1210,6 +1241,174 @@ fn merapi_shelters() -> Vec<ShelterItem> {
             krb_status: "KRB I / Di luar KRB III".to_owned(),
             validated_safe: true,
         },
+        ShelterItem {
+            shelter_id: "merapi-tes-turi".to_owned(),
+            region_id: "merapi".to_owned(),
+            name: "Barak Pengungsian Girikerto / Turi (Sleman)".to_owned(),
+            lat: -7.6495,
+            lng: 110.3765,
+            capacity: 550,
+            facilities: vec![
+                "dapur_umum".to_owned(),
+                "mck".to_owned(),
+                "pos_kesehatan".to_owned(),
+                "air_bersih".to_owned(),
+            ],
+            krb_status: "Di luar KRB (Aman)".to_owned(),
+            validated_safe: true,
+        },
+        ShelterItem {
+            shelter_id: "merapi-tes-wukirsari".to_owned(),
+            region_id: "merapi".to_owned(),
+            name: "Barak Pengungsian Gayam / Wukirsari (Cangkringan, Sleman)".to_owned(),
+            lat: -7.6745,
+            lng: 110.4485,
+            capacity: 500,
+            facilities: vec![
+                "dapur_umum".to_owned(),
+                "mck".to_owned(),
+                "pos_kesehatan".to_owned(),
+                "air_bersih".to_owned(),
+                "listrik_genset".to_owned(),
+            ],
+            krb_status: "Di luar KRB (Aman)".to_owned(),
+            validated_safe: true,
+        },
+        ShelterItem {
+            shelter_id: "merapi-tes-tempel".to_owned(),
+            region_id: "merapi".to_owned(),
+            name: "Barak Pengungsian Lumbungrejo / Tempel (Sleman)".to_owned(),
+            lat: -7.6580,
+            lng: 110.3260,
+            capacity: 700,
+            facilities: vec![
+                "dapur_umum".to_owned(),
+                "mck".to_owned(),
+                "pos_kesehatan".to_owned(),
+                "air_bersih".to_owned(),
+                "ruang_ramah_anak".to_owned(),
+            ],
+            krb_status: "Di luar KRB (Aman)".to_owned(),
+            validated_safe: true,
+        },
+        ShelterItem {
+            shelter_id: "merapi-tes-ngemplak".to_owned(),
+            region_id: "merapi".to_owned(),
+            name: "Barak Pengungsian Bimomartani / Ngemplak (Sleman)".to_owned(),
+            lat: -7.7055,
+            lng: 110.4420,
+            capacity: 650,
+            facilities: vec![
+                "dapur_umum".to_owned(),
+                "mck".to_owned(),
+                "pos_kesehatan".to_owned(),
+                "air_bersih".to_owned(),
+                "listrik_genset".to_owned(),
+            ],
+            krb_status: "Di luar KRB (Aman)".to_owned(),
+            validated_safe: true,
+        },
+        ShelterItem {
+            shelter_id: "merapi-tes-dukun".to_owned(),
+            region_id: "merapi".to_owned(),
+            name: "TEA Banyubiru / Dukun (Magelang)".to_owned(),
+            lat: -7.5620,
+            lng: 110.3350,
+            capacity: 600,
+            facilities: vec![
+                "dapur_umum".to_owned(),
+                "mck".to_owned(),
+                "pos_kesehatan".to_owned(),
+                "air_bersih".to_owned(),
+            ],
+            krb_status: "Di luar KRB (Aman)".to_owned(),
+            validated_safe: true,
+        },
+        ShelterItem {
+            shelter_id: "merapi-tes-sawangan".to_owned(),
+            region_id: "merapi".to_owned(),
+            name: "TEA Deyangan / Sawangan (Magelang)".to_owned(),
+            lat: -7.5060,
+            lng: 110.3180,
+            capacity: 700,
+            facilities: vec![
+                "dapur_umum".to_owned(),
+                "mck".to_owned(),
+                "pos_kesehatan".to_owned(),
+                "air_bersih".to_owned(),
+                "listrik_genset".to_owned(),
+            ],
+            krb_status: "Di luar KRB (Aman)".to_owned(),
+            validated_safe: true,
+        },
+        ShelterItem {
+            shelter_id: "merapi-tes-srumbung".to_owned(),
+            region_id: "merapi".to_owned(),
+            name: "TEA Jumoyo / Srumbung (Magelang)".to_owned(),
+            lat: -7.6145,
+            lng: 110.3240,
+            capacity: 650,
+            facilities: vec![
+                "dapur_umum".to_owned(),
+                "mck".to_owned(),
+                "pos_kesehatan".to_owned(),
+                "air_bersih".to_owned(),
+                "ruang_ramah_anak".to_owned(),
+            ],
+            krb_status: "Di luar KRB (Aman)".to_owned(),
+            validated_safe: true,
+        },
+        ShelterItem {
+            shelter_id: "merapi-tes-musuk".to_owned(),
+            region_id: "merapi".to_owned(),
+            name: "TPPS Musuk / Tamansari (Boyolali)".to_owned(),
+            lat: -7.5480,
+            lng: 110.5620,
+            capacity: 500,
+            facilities: vec![
+                "dapur_umum".to_owned(),
+                "mck".to_owned(),
+                "pos_kesehatan".to_owned(),
+                "air_bersih".to_owned(),
+            ],
+            krb_status: "Di luar KRB (Aman)".to_owned(),
+            validated_safe: true,
+        },
+        ShelterItem {
+            shelter_id: "merapi-tes-kemalang".to_owned(),
+            region_id: "merapi".to_owned(),
+            name: "TEA Dompol / Kemalang (Klaten)".to_owned(),
+            lat: -7.6285,
+            lng: 110.5280,
+            capacity: 600,
+            facilities: vec![
+                "dapur_umum".to_owned(),
+                "mck".to_owned(),
+                "pos_kesehatan".to_owned(),
+                "air_bersih".to_owned(),
+                "listrik_genset".to_owned(),
+            ],
+            krb_status: "KRB I / Di luar KRB III".to_owned(),
+            validated_safe: true,
+        },
+        ShelterItem {
+            shelter_id: "merapi-tes-kebondalem".to_owned(),
+            region_id: "merapi".to_owned(),
+            name: "TEA Kebondalem Lor / Prambanan (Klaten)".to_owned(),
+            lat: -7.7215,
+            lng: 110.5125,
+            capacity: 900,
+            facilities: vec![
+                "dapur_umum".to_owned(),
+                "mck".to_owned(),
+                "pos_kesehatan".to_owned(),
+                "air_bersih".to_owned(),
+                "helipad".to_owned(),
+                "listrik_genset".to_owned(),
+            ],
+            krb_status: "Di luar KRB (Aman)".to_owned(),
+            validated_safe: true,
+        },
     ]
 }
 
@@ -1299,6 +1498,176 @@ fn semeru_shelters() -> Vec<ShelterItem> {
             krb_status: "Di luar KRB (Aman)".to_owned(),
             validated_safe: true,
         },
+        ShelterItem {
+            shelter_id: "semeru-tes-sumbermujur".to_owned(),
+            region_id: "semeru".to_owned(),
+            name: "Huntap & Posko Pengungsian Sumbermujur (Candipuro, Lumajang)".to_owned(),
+            lat: -8.1680,
+            lng: 113.0285,
+            capacity: 1000,
+            facilities: vec![
+                "dapur_umum".to_owned(),
+                "mck".to_owned(),
+                "pos_kesehatan".to_owned(),
+                "air_bersih".to_owned(),
+                "listrik_genset".to_owned(),
+                "ruang_ramah_anak".to_owned(),
+            ],
+            krb_status: "Di luar KRB (Aman)".to_owned(),
+            validated_safe: true,
+        },
+        ShelterItem {
+            shelter_id: "semeru-tes-jarit".to_owned(),
+            region_id: "semeru".to_owned(),
+            name: "Balai Desa & Posko Jarit (Candipuro, Lumajang)".to_owned(),
+            lat: -8.1890,
+            lng: 113.0885,
+            capacity: 700,
+            facilities: vec![
+                "dapur_umum".to_owned(),
+                "mck".to_owned(),
+                "pos_kesehatan".to_owned(),
+                "air_bersih".to_owned(),
+            ],
+            krb_status: "Di luar KRB (Aman)".to_owned(),
+            validated_safe: true,
+        },
+        ShelterItem {
+            shelter_id: "semeru-tes-oro-oro-ombo".to_owned(),
+            region_id: "semeru".to_owned(),
+            name: "Posko Pengungsian Oro-Oro Ombo (Pronojiwo, Lumajang)".to_owned(),
+            lat: -8.2060,
+            lng: 112.9685,
+            capacity: 650,
+            facilities: vec![
+                "dapur_umum".to_owned(),
+                "mck".to_owned(),
+                "pos_kesehatan".to_owned(),
+                "air_bersih".to_owned(),
+            ],
+            krb_status: "KRB I / Di luar KRB III".to_owned(),
+            validated_safe: true,
+        },
+        ShelterItem {
+            shelter_id: "semeru-tes-tamanayu".to_owned(),
+            region_id: "semeru".to_owned(),
+            name: "Posko Pengungsian Tamanayu / Sidomulyo (Pronojiwo, Lumajang)".to_owned(),
+            lat: -8.2480,
+            lng: 112.9320,
+            capacity: 550,
+            facilities: vec![
+                "dapur_umum".to_owned(),
+                "mck".to_owned(),
+                "pos_kesehatan".to_owned(),
+                "air_bersih".to_owned(),
+            ],
+            krb_status: "Di luar KRB (Aman)".to_owned(),
+            validated_safe: true,
+        },
+        ShelterItem {
+            shelter_id: "semeru-tes-bades".to_owned(),
+            region_id: "semeru".to_owned(),
+            name: "Balai Desa & Lapangan Bades (Pasirian, Lumajang)".to_owned(),
+            lat: -8.2425,
+            lng: 113.1050,
+            capacity: 800,
+            facilities: vec![
+                "dapur_umum".to_owned(),
+                "mck".to_owned(),
+                "pos_kesehatan".to_owned(),
+                "air_bersih".to_owned(),
+                "listrik_genset".to_owned(),
+            ],
+            krb_status: "Di luar KRB (Aman)".to_owned(),
+            validated_safe: true,
+        },
+        ShelterItem {
+            shelter_id: "semeru-tes-pasrujambe".to_owned(),
+            region_id: "semeru".to_owned(),
+            name: "Posko Pengungsian Pasrujambe (Lumajang)".to_owned(),
+            lat: -8.1220,
+            lng: 113.0680,
+            capacity: 650,
+            facilities: vec![
+                "dapur_umum".to_owned(),
+                "mck".to_owned(),
+                "pos_kesehatan".to_owned(),
+                "air_bersih".to_owned(),
+            ],
+            krb_status: "Di luar KRB (Aman)".to_owned(),
+            validated_safe: true,
+        },
+        ShelterItem {
+            shelter_id: "semeru-tes-senduro".to_owned(),
+            region_id: "semeru".to_owned(),
+            name: "Alun-Alun & Posko Kecamatan Senduro (Lumajang)".to_owned(),
+            lat: -8.0815,
+            lng: 113.1360,
+            capacity: 1100,
+            facilities: vec![
+                "dapur_umum".to_owned(),
+                "mck".to_owned(),
+                "pos_kesehatan".to_owned(),
+                "air_bersih".to_owned(),
+                "helipad".to_owned(),
+                "listrik_genset".to_owned(),
+            ],
+            krb_status: "Di luar KRB (Aman)".to_owned(),
+            validated_safe: true,
+        },
+        ShelterItem {
+            shelter_id: "semeru-tes-tempeh".to_owned(),
+            region_id: "semeru".to_owned(),
+            name: "Lapangan & Posko Kecamatan Tempeh (Lumajang)".to_owned(),
+            lat: -8.1915,
+            lng: 113.1755,
+            capacity: 1200,
+            facilities: vec![
+                "dapur_umum".to_owned(),
+                "mck".to_owned(),
+                "pos_kesehatan".to_owned(),
+                "air_bersih".to_owned(),
+                "listrik_genset".to_owned(),
+                "ruang_ramah_anak".to_owned(),
+            ],
+            krb_status: "Di luar KRB (Aman)".to_owned(),
+            validated_safe: true,
+        },
+        ShelterItem {
+            shelter_id: "semeru-tes-ampelgading".to_owned(),
+            region_id: "semeru".to_owned(),
+            name: "Posko Pengungsian Kecamatan Ampelgading (Malang)".to_owned(),
+            lat: -8.2155,
+            lng: 112.8680,
+            capacity: 850,
+            facilities: vec![
+                "dapur_umum".to_owned(),
+                "mck".to_owned(),
+                "pos_kesehatan".to_owned(),
+                "air_bersih".to_owned(),
+                "listrik_genset".to_owned(),
+            ],
+            krb_status: "Di luar KRB (Aman)".to_owned(),
+            validated_safe: true,
+        },
+        ShelterItem {
+            shelter_id: "semeru-tes-dampit".to_owned(),
+            region_id: "semeru".to_owned(),
+            name: "Posko & Lapangan Dampit (Malang)".to_owned(),
+            lat: -8.2110,
+            lng: 112.7520,
+            capacity: 1300,
+            facilities: vec![
+                "dapur_umum".to_owned(),
+                "mck".to_owned(),
+                "pos_kesehatan".to_owned(),
+                "air_bersih".to_owned(),
+                "helipad".to_owned(),
+                "listrik_genset".to_owned(),
+            ],
+            krb_status: "Di luar KRB (Aman)".to_owned(),
+            validated_safe: true,
+        },
     ]
 }
 
@@ -1317,6 +1686,85 @@ struct SampleEdge {
     name: &'static str,
     highway_type: &'static str,
     speed_mps: f64,
+}
+
+type DiskGraphCache = RwLock<HashMap<PathBuf, (Option<SystemTime>, Arc<Value>)>>;
+
+fn disk_graph_cache() -> &'static DiskGraphCache {
+    static CACHE: OnceLock<DiskGraphCache> = OnceLock::new();
+    CACHE.get_or_init(|| RwLock::new(HashMap::new()))
+}
+
+fn load_disk_road_graph(normalized_region: &str, pack_dir: &Path) -> Option<Arc<Value>> {
+    let region = find_region(normalized_region)?;
+    let graph_path = pack_dir.join(format!("{}.graph.json", region.region_id));
+    let meta = std::fs::metadata(&graph_path).ok()?;
+    if !meta.is_file() {
+        return None;
+    }
+    let modified = meta.modified().ok();
+
+    {
+        let guard = disk_graph_cache()
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if let Some((cached_mtime, cached_graph)) = guard.get(&graph_path)
+            && *cached_mtime == modified
+        {
+            return Some(Arc::clone(cached_graph));
+        }
+    }
+
+    let bytes = match std::fs::read(&graph_path) {
+        Ok(bytes) => bytes,
+        Err(err) => {
+            tracing::warn!(
+                region_id = %region.region_id,
+                error = %err,
+                "failed to read disk road graph; falling back to sample graph"
+            );
+            return None;
+        }
+    };
+
+    let parsed: Value = match serde_json::from_slice(&bytes) {
+        Ok(val) => val,
+        Err(err) => {
+            tracing::warn!(
+                region_id = %region.region_id,
+                error = %err,
+                "malformed disk road graph JSON; falling back to sample graph"
+            );
+            return None;
+        }
+    };
+
+    if !parsed["nodes"].is_array() || !parsed["edges"].is_array() {
+        tracing::warn!(
+            region_id = %region.region_id,
+            "disk road graph missing nodes or edges array; falling back to sample graph"
+        );
+        return None;
+    }
+
+    let graph = Arc::new(parsed);
+    let mut guard = disk_graph_cache()
+        .write()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    guard.insert(graph_path, (modified, Arc::clone(&graph)));
+    Some(graph)
+}
+
+fn load_road_graph_with_source(region_id: &str, pack_dir: &Path) -> (Arc<Value>, bool) {
+    let normalized = normalize_region_id(region_id);
+    if let Some(graph) = load_disk_road_graph(&normalized, pack_dir) {
+        return (graph, true);
+    }
+    (Arc::new(sample_road_graph(&normalized)), false)
+}
+
+pub fn road_graph_for_region_in_dir(region_id: &str, pack_dir: &Path) -> Arc<Value> {
+    load_road_graph_with_source(region_id, pack_dir).0
 }
 
 pub fn road_graph_for_region(region_id: &str) -> Value {
@@ -2320,13 +2768,39 @@ mod tests {
 
         for region in &regions {
             let shelters = shelters_for_region(&region.region_id);
-            assert_eq!(shelters.len(), 5);
+            assert_eq!(shelters.len(), 15);
             assert_eq!(shelters.len(), region.shelters_count);
+            let mut seen_ids = HashSet::new();
+            let [min_lng, min_lat, max_lng, max_lat] = region.bbox;
             for shelter in &shelters {
                 assert!(
-                    is_in_bbox(shelter.lat, shelter.lng, region.bbox),
-                    "shelter {} must lie within {} bbox",
+                    seen_ids.insert(shelter.shelter_id.as_str()),
+                    "duplicate shelter_id {}",
+                    shelter.shelter_id
+                );
+                assert!(
+                    shelter.lng > min_lng
+                        && shelter.lng < max_lng
+                        && shelter.lat > min_lat
+                        && shelter.lat < max_lat,
+                    "shelter {} ({}, {}) must lie strictly within {} bbox {:?}",
                     shelter.shelter_id,
+                    shelter.lat,
+                    shelter.lng,
+                    region.region_id,
+                    region.bbox
+                );
+                let summit_dist_km = crate::hazard::geometry::haversine_distance_km(
+                    region.center_lat,
+                    region.center_lng,
+                    shelter.lat,
+                    shelter.lng,
+                );
+                assert!(
+                    summit_dist_km > 6.0,
+                    "shelter {} is only {:.2} km from {} summit (must be > 6 km)",
+                    shelter.shelter_id,
+                    summit_dist_km,
                     region.region_id
                 );
                 assert!(shelter.validated_safe);
@@ -2340,11 +2814,12 @@ mod tests {
         let missing = build_region_pack_manifest("merapi", &tmp_dir).expect("merapi manifest");
         assert!(!missing.pmtiles_available_locally);
         assert!(missing.notes.contains("/packs/merapi.pmtiles"));
+        assert!(missing.notes.contains("merapi.graph.json"));
         assert!(
             !missing.notes.contains(tmp_dir.to_string_lossy().as_ref()),
             "manifest notes must not expose host filesystem paths"
         );
-        assert_eq!(missing.shelters.len(), 5);
+        assert_eq!(missing.shelters.len(), 15);
         assert!(
             missing.road_graph_sample["nodes"]
                 .as_array()
@@ -2358,10 +2833,62 @@ mod tests {
         assert!(edges[0]["length_m"].as_f64().is_some_and(|v| v > 0.0));
         assert!(edges[0]["speed_mps"].as_f64().is_some_and(|v| v > 0.0));
 
-        std::fs::write(tmp_dir.join("merapi.pmtiles"), b"PMTiles").expect("write dummy pmtiles");
+        let pmtiles_payload = b"PMTiles\x03mock-archive";
+        let custom_graph = json!({
+            "region_id": "merapi",
+            "version": "2026.12.1",
+            "nodes": [
+                { "id": 100, "lat": -7.60, "lng": 110.42 },
+                { "id": 101, "lat": -7.62, "lng": 110.43 }
+            ],
+            "edges": [
+                {
+                    "id": "disk-e1",
+                    "from": 100,
+                    "to": 101,
+                    "name": "Jl. Disk Test",
+                    "highway_type": "primary",
+                    "length_m": 2500.0,
+                    "speed_mps": 13.9,
+                    "coordinates": [[110.42, -7.60], [110.43, -7.62]]
+                }
+            ]
+        });
+        let custom_graph_bytes = serde_json::to_vec(&custom_graph).expect("serialize custom graph");
+        std::fs::write(tmp_dir.join("merapi.pmtiles"), pmtiles_payload)
+            .expect("write dummy pmtiles");
+        std::fs::write(tmp_dir.join("merapi.graph.json"), &custom_graph_bytes)
+            .expect("write custom graph");
+
+        let disk_regions = supported_regions_in_dir(&tmp_dir);
+        let merapi_def = disk_regions
+            .iter()
+            .find(|r| r.region_id == "merapi")
+            .expect("merapi region def");
+        assert_eq!(merapi_def.pmtiles_bytes, pmtiles_payload.len() as u64);
+        assert_eq!(merapi_def.graph_bytes, custom_graph_bytes.len() as u64);
+        assert_eq!(merapi_def.shelters_count, 15);
+
         let present = build_region_pack_manifest("merapi", &tmp_dir).expect("merapi manifest");
         assert!(present.pmtiles_available_locally);
+        assert!(present.notes.contains("merapi.graph.json"));
         assert!(!present.notes.contains(tmp_dir.to_string_lossy().as_ref()));
+        assert_eq!(present.road_graph_sample["edges"][0]["id"], "disk-e1");
+
+        // Second load hits the Arc cache.
+        let cached_a = road_graph_for_region_in_dir("merapi", &tmp_dir);
+        let cached_b = road_graph_for_region_in_dir("merapi", &tmp_dir);
+        assert!(Arc::ptr_eq(&cached_a, &cached_b));
+
+        // Malformed graph JSON falls back to the sample graph without failing.
+        std::fs::write(tmp_dir.join("semeru.graph.json"), b"{not valid json")
+            .expect("write malformed graph");
+        let fallback_semeru = road_graph_for_region_in_dir("semeru", &tmp_dir);
+        assert!(
+            fallback_semeru["edges"]
+                .as_array()
+                .is_some_and(|edges| !edges.is_empty())
+        );
 
         let _ = std::fs::remove_dir_all(&tmp_dir);
     }

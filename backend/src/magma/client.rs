@@ -67,6 +67,7 @@ impl MagmaClient {
         if is_loopback_url(&config.magma_base_url) {
             builder = builder.no_proxy();
         }
+        builder = add_env_root_certs(builder);
         let http = builder.build().map_err(|err| {
             AppError::Internal(format!("failed to build MAGMA HTTP client: {err}"))
         })?;
@@ -685,6 +686,59 @@ impl MagmaClient {
     fn base_url(&self) -> &str {
         self.config.magma_base_url.trim_end_matches('/')
     }
+}
+
+fn add_env_root_certs(builder: reqwest::ClientBuilder) -> reqwest::ClientBuilder {
+    let Ok(raw_path) = std::env::var("SSL_CERT_FILE") else {
+        return builder;
+    };
+    let trimmed = raw_path.trim();
+    if trimmed.is_empty() {
+        return builder;
+    }
+    add_root_certs_from_path(builder, std::path::Path::new(trimmed))
+}
+
+fn add_root_certs_from_path(
+    mut builder: reqwest::ClientBuilder,
+    path: &std::path::Path,
+) -> reqwest::ClientBuilder {
+    let bytes = match std::fs::read(path) {
+        Ok(bytes) => bytes,
+        Err(err) => {
+            tracing::warn!(
+                path = %path.display(),
+                error = %err,
+                "failed to read SSL_CERT_FILE root certificate bundle; using default trust store"
+            );
+            return builder;
+        }
+    };
+
+    let certs = match reqwest::Certificate::from_pem_bundle(&bytes) {
+        Ok(certs) => certs,
+        Err(err) => {
+            tracing::warn!(
+                path = %path.display(),
+                error = %err,
+                "failed to parse PEM certificates from SSL_CERT_FILE; using default trust store"
+            );
+            return builder;
+        }
+    };
+
+    if certs.is_empty() {
+        tracing::warn!(
+            path = %path.display(),
+            "SSL_CERT_FILE contained no PEM certificates; using default trust store"
+        );
+        return builder;
+    }
+
+    for cert in certs {
+        builder = builder.add_root_certificate(cert);
+    }
+    builder
 }
 
 fn is_loopback_url(url: &str) -> bool {
@@ -1511,5 +1565,41 @@ mod tests {
             .await
             .expect_err("token 401 must fail fast rather than mask credential rejection");
         assert_eq!(unauth_err.error_code(), "UNAUTHORIZED");
+    }
+
+    #[test]
+    fn add_root_certs_from_path_tolerates_missing_invalid_and_empty_pem_files() {
+        let base_dir =
+            std::env::temp_dir().join(format!("sigap-ssl-cert-test-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&base_dir).expect("create temp cert test dir");
+
+        let missing_path = base_dir.join("missing.pem");
+        let missing_client =
+            add_root_certs_from_path(reqwest::Client::builder(), &missing_path).build();
+        assert!(
+            missing_client.is_ok(),
+            "missing SSL_CERT_FILE must fall back cleanly"
+        );
+
+        let invalid_path = base_dir.join("invalid.pem");
+        std::fs::write(&invalid_path, b"not-a-valid-pem-certificate")
+            .expect("write invalid pem fixture");
+        let invalid_client =
+            add_root_certs_from_path(reqwest::Client::builder(), &invalid_path).build();
+        assert!(
+            invalid_client.is_ok(),
+            "invalid PEM bundle must fall back cleanly"
+        );
+
+        let empty_path = base_dir.join("empty.pem");
+        std::fs::write(&empty_path, b"").expect("write empty pem fixture");
+        let empty_client =
+            add_root_certs_from_path(reqwest::Client::builder(), &empty_path).build();
+        assert!(
+            empty_client.is_ok(),
+            "empty PEM file must fall back cleanly"
+        );
+
+        let _ = std::fs::remove_dir_all(&base_dir);
     }
 }

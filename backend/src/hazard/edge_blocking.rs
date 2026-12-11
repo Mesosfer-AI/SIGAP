@@ -7,24 +7,24 @@ use crate::models::report::VolunteerReport;
 use crate::models::snapshot::RoutingAction;
 
 const DEFAULT_SOFT_PENALTY: f64 = 5.0;
+const GRID_DIM: usize = 64;
 pub const VERIFIED_REPORT_BUFFER_M: f64 = 100.0;
 // A verified block stops blocking after this many days so a never-cleared report cannot
 // pin a road shut forever; the report keeps status "verified", only its blocking effect expires.
 pub const VOLUNTEER_BLOCK_MAX_AGE_DAYS: i64 = 7;
 
-// ponytail: O(edges x hazards) scan without spatial index; fine for the pilot
-// road graphs (~dozens of edges). Add an R-tree if real OSM graphs (15k+ edges) land.
 /// Classifies road graph edges against hazard polygon features (FR-03).
 /// HARD_BLOCK wins over SOFT_PENALTY; INFO_ONLY hazards are ignored.
 pub fn classify_edges(graph: &Value, hazard_polygons: &Value) -> Vec<EdgeBlock> {
     let hazards = active_hazards(hazard_polygons);
+    let index = HazardSpatialIndex::build(&hazards);
     let Some(edges) = graph["edges"].as_array() else {
         return Vec::new();
     };
 
     edges
         .iter()
-        .map(|edge| classify_edge(edge, &hazards))
+        .map(|edge| classify_edge(edge, &hazards, index.as_ref()))
         .collect()
 }
 
@@ -56,13 +56,160 @@ pub fn verified_report_features(reports: &[VolunteerReport]) -> Value {
     json!({ "type": "FeatureCollection", "features": features })
 }
 
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Aabb {
+    min_lng: f64,
+    min_lat: f64,
+    max_lng: f64,
+    max_lat: f64,
+}
+
+impl Aabb {
+    fn from_ring(ring: &[[f64; 2]]) -> Option<Self> {
+        let mut iter = ring.iter();
+        let &[first_lng, first_lat] = iter.next()?;
+        if !first_lng.is_finite() || !first_lat.is_finite() {
+            return None;
+        }
+        let mut aabb = Self {
+            min_lng: first_lng,
+            min_lat: first_lat,
+            max_lng: first_lng,
+            max_lat: first_lat,
+        };
+        for &[lng, lat] in iter {
+            if !lng.is_finite() || !lat.is_finite() {
+                return None;
+            }
+            aabb.min_lng = aabb.min_lng.min(lng);
+            aabb.min_lat = aabb.min_lat.min(lat);
+            aabb.max_lng = aabb.max_lng.max(lng);
+            aabb.max_lat = aabb.max_lat.max(lat);
+        }
+        Some(aabb)
+    }
+
+    fn from_points(points: &[(f64, f64)]) -> Option<Self> {
+        let mut iter = points.iter();
+        let &(first_lat, first_lng) = iter.next()?;
+        if !first_lat.is_finite() || !first_lng.is_finite() {
+            return None;
+        }
+        let mut aabb = Self {
+            min_lng: first_lng,
+            min_lat: first_lat,
+            max_lng: first_lng,
+            max_lat: first_lat,
+        };
+        for &(lat, lng) in iter {
+            if !lat.is_finite() || !lng.is_finite() {
+                return None;
+            }
+            aabb.min_lng = aabb.min_lng.min(lng);
+            aabb.min_lat = aabb.min_lat.min(lat);
+            aabb.max_lng = aabb.max_lng.max(lng);
+            aabb.max_lat = aabb.max_lat.max(lat);
+        }
+        Some(aabb)
+    }
+
+    fn union(self, other: Self) -> Self {
+        Self {
+            min_lng: self.min_lng.min(other.min_lng),
+            min_lat: self.min_lat.min(other.min_lat),
+            max_lng: self.max_lng.max(other.max_lng),
+            max_lat: self.max_lat.max(other.max_lat),
+        }
+    }
+
+    fn intersects(&self, other: &Self) -> bool {
+        self.min_lng <= other.max_lng
+            && self.max_lng >= other.min_lng
+            && self.min_lat <= other.max_lat
+            && self.max_lat >= other.min_lat
+    }
+}
+
 struct ActiveHazard {
     id: String,
     hazard_type: String,
     action: RoutingAction,
     penalty_multiplier: Option<f64>,
-    // One entry per polygon; each polygon is its rings (outer + holes).
-    polygons: Vec<Vec<Vec<[f64; 2]>>>,
+    envelope: Aabb,
+    // One entry per polygon: its bounding box and rings (outer + holes).
+    polygons: Vec<(Aabb, Vec<Vec<[f64; 2]>>)>,
+}
+
+struct HazardSpatialIndex {
+    bounds: Aabb,
+    cells: Vec<Vec<usize>>,
+}
+
+impl HazardSpatialIndex {
+    fn build(hazards: &[ActiveHazard]) -> Option<Self> {
+        let mut iter = hazards.iter();
+        let first = iter.next()?;
+        let bounds = iter.fold(first.envelope, |acc, hazard| acc.union(hazard.envelope));
+        let mut cells = vec![Vec::new(); GRID_DIM * GRID_DIM];
+
+        for (hazard_idx, hazard) in hazards.iter().enumerate() {
+            for (poly_aabb, _) in &hazard.polygons {
+                let (x0, x1, y0, y1) = Self::cell_range_for(bounds, poly_aabb);
+                for cy in y0..=y1 {
+                    let row = cy * GRID_DIM;
+                    for cx in x0..=x1 {
+                        let cell = &mut cells[row + cx];
+                        if cell.last() != Some(&hazard_idx) {
+                            cell.push(hazard_idx);
+                        }
+                    }
+                }
+            }
+        }
+
+        Some(Self { bounds, cells })
+    }
+
+    fn cell_range(&self, aabb: &Aabb) -> (usize, usize, usize, usize) {
+        Self::cell_range_for(self.bounds, aabb)
+    }
+
+    fn cell_range_for(bounds: Aabb, aabb: &Aabb) -> (usize, usize, usize, usize) {
+        let span_lng = bounds.max_lng - bounds.min_lng;
+        let span_lat = bounds.max_lat - bounds.min_lat;
+        let x0 = cell_coord(aabb.min_lng, bounds.min_lng, span_lng);
+        let x1 = cell_coord(aabb.max_lng, bounds.min_lng, span_lng);
+        let y0 = cell_coord(aabb.min_lat, bounds.min_lat, span_lat);
+        let y1 = cell_coord(aabb.max_lat, bounds.min_lat, span_lat);
+        (x0, x1, y0, y1)
+    }
+}
+
+fn cell_coord(value: f64, min: f64, span: f64) -> usize {
+    if span <= 0.0 || !span.is_finite() {
+        return 0;
+    }
+    let scaled = ((value - min) / span) * (GRID_DIM as f64);
+    if !scaled.is_finite() || scaled <= 0.0 {
+        0
+    } else {
+        (scaled.floor() as usize).min(GRID_DIM - 1)
+    }
+}
+
+fn polygon_aabb(rings: &[Vec<[f64; 2]>]) -> Option<Aabb> {
+    let mut bounds: Option<Aabb> = None;
+    for ring in rings {
+        if ring.is_empty() {
+            continue;
+        }
+        let ring_aabb = Aabb::from_ring(ring)?;
+        bounds = Some(match bounds {
+            Some(existing) => existing.union(ring_aabb),
+            None => ring_aabb,
+        });
+    }
+    bounds
 }
 
 fn active_hazards(hazard_polygons: &Value) -> Vec<ActiveHazard> {
@@ -88,11 +235,22 @@ fn active_hazards(hazard_polygons: &Value) -> Vec<ActiveHazard> {
                 continue;
             }
         };
-        let Some(polygons) = geometry_polygons(&feature["geometry"]) else {
+        let Some(raw_polygons) = geometry_polygons(&feature["geometry"]) else {
             // Fail-open is unsafe for blocking hazards: surface the data defect instead of hiding it.
             tracing::warn!(
                 hazard_id,
                 "skipping hazard with unparseable polygon geometry"
+            );
+            continue;
+        };
+        let polygons: Vec<(Aabb, Vec<Vec<[f64; 2]>>)> = raw_polygons
+            .into_iter()
+            .filter_map(|rings| Some((polygon_aabb(&rings)?, rings)))
+            .collect();
+        let Some(envelope) = polygons.iter().map(|(aabb, _)| *aabb).reduce(Aabb::union) else {
+            tracing::warn!(
+                hazard_id,
+                "skipping hazard with non-finite polygon coordinates"
             );
             continue;
         };
@@ -101,6 +259,7 @@ fn active_hazards(hazard_polygons: &Value) -> Vec<ActiveHazard> {
             hazard_type: props["hazard_type"].as_str().unwrap_or_default().to_owned(),
             action,
             penalty_multiplier: props["penalty_multiplier"].as_f64(),
+            envelope,
             polygons,
         });
     }
@@ -155,22 +314,26 @@ fn geometry_polygons(geometry: &Value) -> Option<Vec<Vec<Vec<[f64; 2]>>>> {
     }
 }
 
-fn classify_edge(edge: &Value, hazards: &[ActiveHazard]) -> EdgeBlock {
+fn classify_edge(
+    edge: &Value,
+    hazards: &[ActiveHazard],
+    index: Option<&HazardSpatialIndex>,
+) -> EdgeBlock {
     let edge_id = edge["id"].as_str().unwrap_or_default();
     let coords = edge["coordinates"].as_array();
-    let points: Vec<(f64, f64)> = coords
-        .map(|coords| {
-            coords
-                .iter()
-                .filter_map(|p| {
-                    let pair = p.as_array()?;
-                    let lng = pair.first()?.as_f64()?;
-                    let lat = pair.get(1)?.as_f64()?;
-                    Some((lat, lng))
-                })
-                .collect()
-        })
-        .unwrap_or_default();
+    let mut points: Vec<(f64, f64)> = Vec::with_capacity(coords.map_or(0, Vec::len));
+    if let Some(coords) = coords {
+        for p in coords {
+            if let Some(pair) = p.as_array()
+                && let (Some(lng), Some(lat)) = (
+                    pair.first().and_then(Value::as_f64),
+                    pair.get(1).and_then(Value::as_f64),
+                )
+            {
+                points.push((lat, lng));
+            }
+        }
+    }
     // A dropped or missing coordinate could hide a real crossing, so surface the data defect.
     if coords.is_none_or(|coords| coords.len() != points.len()) {
         tracing::warn!(
@@ -179,41 +342,91 @@ fn classify_edge(edge: &Value, hazards: &[ActiveHazard]) -> EdgeBlock {
         );
     }
 
+    let edge_aabb = Aabb::from_points(&points);
+
     let mut blocking: Vec<BlockingHazard> = Vec::new();
     let mut action = RoutingAction::InfoOnly;
     let mut multiplier: Option<f64> = None;
 
-    for hazard in hazards {
-        let hit = hazard
-            .polygons
-            .iter()
-            .any(|polygon| polyline_intersects_polygon(&points, polygon));
-        if !hit {
-            continue;
-        }
-
-        blocking.push(BlockingHazard {
-            hazard_id: hazard.id.clone(),
-            hazard_type: hazard.hazard_type.clone(),
-            routing_action: hazard.action,
-        });
-
-        match hazard.action {
-            RoutingAction::HardBlock => {
-                action = RoutingAction::HardBlock;
-                multiplier = None;
+    if let (Some(index), Some(edge_aabb)) = (index, edge_aabb)
+        && !hazards.is_empty()
+        && edge_aabb.intersects(&index.bounds)
+    {
+        let mut apply_candidate = |hazard_idx: usize| {
+            let hazard = &hazards[hazard_idx];
+            if !edge_aabb.intersects(&hazard.envelope) {
+                return;
             }
-            RoutingAction::SoftPenalty => {
-                if action != RoutingAction::HardBlock {
-                    action = RoutingAction::SoftPenalty;
-                    let value = hazard
-                        .penalty_multiplier
-                        .filter(|m| m.is_finite() && *m > 0.0)
-                        .unwrap_or(DEFAULT_SOFT_PENALTY);
-                    multiplier = Some(multiplier.map_or(value, |current| current.max(value)));
+            let hit = hazard.polygons.iter().any(|(poly_aabb, polygon)| {
+                edge_aabb.intersects(poly_aabb) && polyline_intersects_polygon(&points, polygon)
+            });
+            if !hit {
+                return;
+            }
+
+            blocking.push(BlockingHazard {
+                hazard_id: hazard.id.clone(),
+                hazard_type: hazard.hazard_type.clone(),
+                routing_action: hazard.action,
+            });
+
+            match hazard.action {
+                RoutingAction::HardBlock => {
+                    action = RoutingAction::HardBlock;
+                    multiplier = None;
+                }
+                RoutingAction::SoftPenalty => {
+                    if action != RoutingAction::HardBlock {
+                        action = RoutingAction::SoftPenalty;
+                        let value = hazard
+                            .penalty_multiplier
+                            .filter(|m| m.is_finite() && *m > 0.0)
+                            .unwrap_or(DEFAULT_SOFT_PENALTY);
+                        multiplier = Some(multiplier.map_or(value, |current| current.max(value)));
+                    }
+                }
+                RoutingAction::InfoOnly => {}
+            }
+        };
+
+        let (x0, x1, y0, y1) = index.cell_range(&edge_aabb);
+        if x0 == x1 && y0 == y1 {
+            for &hazard_idx in &index.cells[y0 * GRID_DIM + x0] {
+                apply_candidate(hazard_idx);
+            }
+        } else if hazards.len() <= u64::BITS as usize {
+            let mut mask = 0u64;
+            for cy in y0..=y1 {
+                let row = cy * GRID_DIM;
+                for cx in x0..=x1 {
+                    for &hazard_idx in &index.cells[row + cx] {
+                        mask |= 1u64 << hazard_idx;
+                    }
                 }
             }
-            RoutingAction::InfoOnly => {}
+            while mask != 0 {
+                let hazard_idx = mask.trailing_zeros() as usize;
+                mask &= mask - 1;
+                apply_candidate(hazard_idx);
+            }
+        } else {
+            let mut seen = vec![false; hazards.len()];
+            let mut candidates = Vec::new();
+            for cy in y0..=y1 {
+                let row = cy * GRID_DIM;
+                for cx in x0..=x1 {
+                    for &hazard_idx in &index.cells[row + cx] {
+                        if !seen[hazard_idx] {
+                            seen[hazard_idx] = true;
+                            candidates.push(hazard_idx);
+                        }
+                    }
+                }
+            }
+            candidates.sort_unstable();
+            for hazard_idx in candidates {
+                apply_candidate(hazard_idx);
+            }
         }
     }
 
@@ -576,5 +789,341 @@ mod tests {
 
         let classified = classify_edges(&g, &h);
         assert_eq!(classified[0].routing_action, RoutingAction::HardBlock);
+    }
+
+    fn brute_force_classify_edges(graph: &Value, hazard_polygons: &Value) -> Vec<EdgeBlock> {
+        let hazards = active_hazards(hazard_polygons);
+        let Some(edges) = graph["edges"].as_array() else {
+            return Vec::new();
+        };
+
+        edges
+            .iter()
+            .map(|edge| {
+                let points: Vec<(f64, f64)> = edge["coordinates"]
+                    .as_array()
+                    .map(|coords| {
+                        coords
+                            .iter()
+                            .filter_map(|p| {
+                                let pair = p.as_array()?;
+                                Some((pair.get(1)?.as_f64()?, pair.first()?.as_f64()?))
+                            })
+                            .collect()
+                    })
+                    .unwrap_or_default();
+
+                let mut blocking = Vec::new();
+                let mut action = RoutingAction::InfoOnly;
+                let mut multiplier: Option<f64> = None;
+
+                for hazard in &hazards {
+                    let hit = hazard
+                        .polygons
+                        .iter()
+                        .any(|(_, polygon)| polyline_intersects_polygon(&points, polygon));
+                    if !hit {
+                        continue;
+                    }
+                    blocking.push(BlockingHazard {
+                        hazard_id: hazard.id.clone(),
+                        hazard_type: hazard.hazard_type.clone(),
+                        routing_action: hazard.action,
+                    });
+                    match hazard.action {
+                        RoutingAction::HardBlock => {
+                            action = RoutingAction::HardBlock;
+                            multiplier = None;
+                        }
+                        RoutingAction::SoftPenalty => {
+                            if action != RoutingAction::HardBlock {
+                                action = RoutingAction::SoftPenalty;
+                                let value = hazard
+                                    .penalty_multiplier
+                                    .filter(|m| m.is_finite() && *m > 0.0)
+                                    .unwrap_or(DEFAULT_SOFT_PENALTY);
+                                multiplier =
+                                    Some(multiplier.map_or(value, |current| current.max(value)));
+                            }
+                        }
+                        RoutingAction::InfoOnly => {}
+                    }
+                }
+
+                let is_clear = blocking.is_empty();
+                EdgeBlock {
+                    edge_id: edge["id"].as_str().unwrap_or_default().to_owned(),
+                    from: edge["from"].as_u64().unwrap_or_default(),
+                    to: edge["to"].as_u64().unwrap_or_default(),
+                    name: edge["name"].as_str().unwrap_or_default().to_owned(),
+                    highway_type: edge["highway_type"].as_str().unwrap_or_default().to_owned(),
+                    length_m: edge["length_m"].as_f64().unwrap_or_default(),
+                    speed_mps: edge["speed_mps"].as_f64().unwrap_or_default(),
+                    routing_action: if is_clear {
+                        RoutingAction::InfoOnly
+                    } else {
+                        action
+                    },
+                    penalty_multiplier: if is_clear { None } else { multiplier },
+                    blocking_hazards: blocking,
+                }
+            })
+            .collect()
+    }
+
+    fn box_feature(
+        id: &str,
+        action: &str,
+        penalty: Option<f64>,
+        min_lng: f64,
+        min_lat: f64,
+        max_lng: f64,
+        max_lat: f64,
+    ) -> Value {
+        json!({
+            "type": "Feature",
+            "id": id,
+            "properties": {
+                "hazard_type": "TEST",
+                "routing_action": action,
+                "penalty_multiplier": penalty,
+            },
+            "geometry": {
+                "type": "Polygon",
+                "coordinates": [[
+                    [min_lng, min_lat],
+                    [max_lng, min_lat],
+                    [max_lng, max_lat],
+                    [min_lng, max_lat],
+                    [min_lng, min_lat]
+                ]]
+            }
+        })
+    }
+
+    #[test]
+    fn spatial_index_matches_brute_force_across_complex_geometries_and_over_64_hazards() {
+        let mut hazard_list = vec![
+            box_feature(
+                "hz-poly-hard",
+                "HARD_BLOCK",
+                None,
+                110.20,
+                -7.70,
+                110.30,
+                -7.60,
+            ),
+            box_feature(
+                "hz-poly-soft",
+                "SOFT_PENALTY",
+                Some(4.5),
+                110.25,
+                -7.68,
+                110.38,
+                -7.58,
+            ),
+            json!({
+                "type": "Feature",
+                "id": "hz-multipoly",
+                "properties": {
+                    "hazard_type": "SECTOR",
+                    "routing_action": "SOFT_PENALTY",
+                    "penalty_multiplier": 6.5,
+                },
+                "geometry": {
+                    "type": "MultiPolygon",
+                    "coordinates": [
+                        [[[110.12, -7.82], [110.18, -7.82], [110.18, -7.76], [110.12, -7.76], [110.12, -7.82]]],
+                        [[[110.60, -7.40], [110.68, -7.40], [110.68, -7.32], [110.60, -7.32], [110.60, -7.40]]]
+                    ]
+                }
+            }),
+            json!({
+                "type": "Feature",
+                "id": "hz-donut",
+                "properties": {
+                    "hazard_type": "DONUT",
+                    "routing_action": "HARD_BLOCK",
+                    "penalty_multiplier": null,
+                },
+                "geometry": {
+                    "type": "Polygon",
+                    "coordinates": [
+                        [[110.40, -7.60], [110.56, -7.60], [110.56, -7.44], [110.40, -7.44], [110.40, -7.60]],
+                        [[110.44, -7.56], [110.52, -7.56], [110.52, -7.48], [110.44, -7.48], [110.44, -7.56]]
+                    ]
+                }
+            }),
+        ];
+
+        // Add 66 small hazards to exceed the 64-hazard bitmask threshold and test Vec<bool> dedupe.
+        for i in 0..66 {
+            let lng = 110.15 + (i % 11) as f64 * 0.05;
+            let lat = -7.80 + (i / 11) as f64 * 0.08;
+            let action = if i % 2 == 0 {
+                "SOFT_PENALTY"
+            } else {
+                "HARD_BLOCK"
+            };
+            let penalty = (action == "SOFT_PENALTY").then_some(2.0 + (i % 5) as f64);
+            hazard_list.push(box_feature(
+                &format!("hz-grid-{i:02}"),
+                action,
+                penalty,
+                lng,
+                lat,
+                lng + 0.025,
+                lat + 0.025,
+            ));
+        }
+
+        let g = graph(&[
+            ("e-inside-hard", 1, 2, -7.65, 110.22, -7.64, 110.24),
+            ("e-overlap-both", 3, 4, -7.64, 110.26, -7.62, 110.29),
+            ("e-vertex-free-cross", 5, 6, -7.65, 110.10, -7.65, 110.45),
+            ("e-multi-first", 7, 8, -7.79, 110.13, -7.79, 110.17),
+            ("e-multi-second", 9, 10, -7.36, 110.61, -7.36, 110.67),
+            ("e-multi-gap", 11, 12, -7.72, 110.35, -7.72, 110.38),
+            ("e-in-donut-hole", 13, 14, -7.52, 110.46, -7.52, 110.50),
+            ("e-in-donut-ring", 15, 16, -7.58, 110.42, -7.58, 110.54),
+            ("e-cross-donut-hole", 17, 18, -7.52, 110.35, -7.52, 110.60),
+            ("e-outside-west", 19, 20, -7.50, 109.90, -7.50, 110.00),
+            ("e-outside-north", 21, 22, -7.10, 110.30, -7.05, 110.40),
+            ("e-long-diagonal", 23, 24, -7.84, 110.11, -7.28, 110.70),
+        ]);
+
+        // Test both <= 64 (bitmask) and > 64 (Vec<bool>) paths against brute force.
+        for subset_len in [4usize, hazard_list.len()] {
+            let h = features(hazard_list[..subset_len].to_vec());
+            let indexed = classify_edges(&g, &h);
+            let brute = brute_force_classify_edges(&g, &h);
+
+            assert_eq!(indexed.len(), brute.len());
+            for (got, expected) in indexed.iter().zip(brute.iter()) {
+                assert_eq!(got.edge_id, expected.edge_id);
+                assert_eq!(
+                    got.routing_action, expected.routing_action,
+                    "action mismatch on {} (hazards={subset_len})",
+                    got.edge_id
+                );
+                assert_eq!(
+                    got.penalty_multiplier, expected.penalty_multiplier,
+                    "penalty mismatch on {} (hazards={subset_len})",
+                    got.edge_id
+                );
+                let got_ids: Vec<&str> = got
+                    .blocking_hazards
+                    .iter()
+                    .map(|b| b.hazard_id.as_str())
+                    .collect();
+                let exp_ids: Vec<&str> = expected
+                    .blocking_hazards
+                    .iter()
+                    .map(|b| b.hazard_id.as_str())
+                    .collect();
+                assert_eq!(
+                    got_ids, exp_ids,
+                    "blocking hazard order/set mismatch on {} (hazards={subset_len})",
+                    got.edge_id
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn spatial_index_classifies_20000_edges_against_15_hazards_under_500ms() {
+        // Construct 15 non-overlapping square hazards across the Merapi bbox:
+        // 5 HARD_BLOCK, 5 SOFT_PENALTY, 5 extra HARD_BLOCK.
+        let mut hazard_features = Vec::with_capacity(15);
+        for i in 0..15 {
+            let col = (i % 5) as f64;
+            let row = (i / 5) as f64;
+            let min_lng = 110.12 + col * 0.12;
+            let min_lat = -7.82 + row * 0.18;
+            let (action, penalty) = if row as usize == 1 {
+                ("SOFT_PENALTY", Some(5.0))
+            } else {
+                ("HARD_BLOCK", None)
+            };
+            hazard_features.push(box_feature(
+                &format!("perf-hz-{i:02}"),
+                action,
+                penalty,
+                min_lng,
+                min_lat,
+                min_lng + 0.04,
+                min_lat + 0.04,
+            ));
+        }
+        let h = features(hazard_features);
+
+        // 20,000 deterministic edges:
+        // - 2,000 strictly inside the 10 HARD_BLOCK squares
+        // - 1,000 strictly inside the 5 SOFT_PENALTY squares
+        // - 17,000 strictly outside all squares
+        let mut edge_values = Vec::with_capacity(20_000);
+        for i in 0..20_000usize {
+            let (lat1, lng1, lat2, lng2) = if i < 2_000 {
+                let hz = if i < 1_000 { i % 5 } else { 10 + (i % 5) };
+                let col = (hz % 5) as f64;
+                let row = (hz / 5) as f64;
+                let base_lng = 110.12 + col * 0.12 + 0.01;
+                let base_lat = -7.82 + row * 0.18 + 0.01;
+                (base_lat, base_lng, base_lat + 0.005, base_lng + 0.005)
+            } else if i < 3_000 {
+                let hz = 5 + (i % 5);
+                let col = (hz % 5) as f64;
+                let row = (hz / 5) as f64;
+                let base_lng = 110.12 + col * 0.12 + 0.01;
+                let base_lat = -7.82 + row * 0.18 + 0.01;
+                (base_lat, base_lng, base_lat + 0.005, base_lng + 0.005)
+            } else {
+                let clear_idx = i - 3_000;
+                let col = (clear_idx % 5) as f64;
+                let row = ((clear_idx / 5) % 3) as f64;
+                let base_lng = 110.12 + col * 0.12 + 0.07;
+                let base_lat = -7.82 + row * 0.18 + 0.09;
+                (base_lat, base_lng, base_lat + 0.004, base_lng + 0.004)
+            };
+
+            edge_values.push(json!({
+                "id": format!("e-{i}"),
+                "from": i as u64,
+                "to": (i + 1) as u64,
+                "name": "Synthetic Road",
+                "highway_type": "secondary",
+                "length_m": 400.0,
+                "speed_mps": 11.1,
+                "coordinates": [[lng1, lat1], [lng2, lat2]]
+            }));
+        }
+        let g = json!({ "edges": edge_values });
+
+        let started = std::time::Instant::now();
+        let classified = classify_edges(&g, &h);
+        let elapsed = started.elapsed();
+
+        let hard = classified
+            .iter()
+            .filter(|e| e.routing_action == RoutingAction::HardBlock)
+            .count();
+        let soft = classified
+            .iter()
+            .filter(|e| e.routing_action == RoutingAction::SoftPenalty)
+            .count();
+        let clear = classified
+            .iter()
+            .filter(|e| e.routing_action == RoutingAction::InfoOnly)
+            .count();
+
+        assert_eq!(classified.len(), 20_000);
+        assert_eq!(hard, 2_000);
+        assert_eq!(soft, 1_000);
+        assert_eq!(clear, 17_000);
+        assert!(
+            elapsed.as_millis() < 500,
+            "classifying 20,000 edges against 15 hazards took {} ms (limit < 500 ms)",
+            elapsed.as_millis()
+        );
     }
 }

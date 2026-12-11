@@ -1382,6 +1382,7 @@ async fn openapi_spec_endpoints_serve_complete_3_1_document() {
         ("/bff/v1/location/check", &["get"]),
         ("/bff/v1/regions", &["get"]),
         ("/bff/v1/regions/{id}/pack", &["get"]),
+        ("/packs/{file}", &["get"]),
         ("/bff/v1/areas/provinces", &["get"]),
         ("/bff/v1/areas/provinces/{province_id}/cities", &["get"]),
         ("/bff/v1/reports", &["get", "post"]),
@@ -1389,7 +1390,7 @@ async fn openapi_spec_endpoints_serve_complete_3_1_document() {
         ("/bff/v1/reports/{report_id}/revoke", &["post"]),
         ("/bff/v1/wms", &["get"]),
     ];
-    assert_eq!(paths.len(), 13);
+    assert_eq!(paths.len(), 14);
 
     for &(path, methods) in expected_operations {
         let path_item = paths
@@ -1463,4 +1464,235 @@ async fn swagger_ui_endpoints_serve_html_with_csp_and_openapi_url() {
             "Swagger UI HTML for {uri} must reference /api-docs/openapi.json"
         );
     }
+}
+
+#[tokio::test]
+async fn disk_region_packs_serve_pmtiles_ranges_metadata_and_classify_custom_graph() {
+    let temp_dir =
+        std::env::temp_dir().join(format!("sigap-bff-pack-e2e-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir_all(&temp_dir).expect("create temp pack dir");
+
+    let pmtiles_payload = b"PMTiles\x03merapi-synthetic-archive-payload-0123456789WXYZ";
+    let custom_graph = json!({
+        "region_id": "merapi",
+        "version": "2026.12.1",
+        "max_speed_mps": 16.7,
+        "nodes": [
+            { "id": 1, "lat": -7.542, "lng": 110.440, "label": "Inside Merapi Exclusion" },
+            { "id": 2, "lat": -7.548, "lng": 110.445, "label": "Upper Slope" },
+            { "id": 3, "lat": -7.750, "lng": 110.350, "label": "Safe Sleman South" },
+            { "id": 4, "lat": -7.760, "lng": 110.360, "label": "Safe Corridor" }
+        ],
+        "edges": [
+            {
+                "id": "custom-blocked-edge",
+                "from": 1,
+                "to": 2,
+                "bidirectional": true,
+                "name": "Jl. Puncak Merapi",
+                "highway_type": "tertiary",
+                "length_m": 900.0,
+                "speed_mps": 8.3,
+                "coordinates": [[110.440, -7.542], [110.445, -7.548]]
+            },
+            {
+                "id": "custom-clear-edge",
+                "from": 3,
+                "to": 4,
+                "bidirectional": true,
+                "name": "Jl. Aman Sleman",
+                "highway_type": "primary",
+                "length_m": 1500.0,
+                "speed_mps": 13.9,
+                "coordinates": [[110.350, -7.750], [110.360, -7.760]]
+            }
+        ]
+    });
+    let custom_graph_bytes = serde_json::to_vec(&custom_graph).expect("serialize custom graph");
+
+    std::fs::write(temp_dir.join("merapi.pmtiles"), pmtiles_payload).expect("write pmtiles");
+    std::fs::write(temp_dir.join("merapi.graph.json"), &custom_graph_bytes)
+        .expect("write graph.json");
+
+    let (_mock, mut config) = spawn_mock_magma_server().await;
+    config.pack_dir = temp_dir.clone();
+    let state = AppState::for_tests(config).expect("test state with pack_dir");
+    state.sync_all_regions().await.expect("initial sync");
+    let app = backend::build_app(state);
+
+    // 1. GET /bff/v1/regions reports exact disk bytes and 15 shelters.
+    let (list_status, _, list_body) = get_json(&app, "/bff/v1/regions").await;
+    assert_eq!(list_status, StatusCode::OK);
+    let regions: Vec<RegionDefinition> =
+        serde_json::from_value(list_body).expect("valid RegionDefinition list");
+    let merapi = regions
+        .iter()
+        .find(|r| r.region_id == "merapi")
+        .expect("merapi region");
+    assert_eq!(merapi.pmtiles_bytes, pmtiles_payload.len() as u64);
+    assert_eq!(merapi.graph_bytes, custom_graph_bytes.len() as u64);
+    assert_eq!(merapi.shelters_count, 15);
+
+    // 2. GET /bff/v1/regions/merapi/pack returns local availability, 15 shelters, and custom graph.
+    let (pack_status, _, pack_body) = get_json(&app, "/bff/v1/regions/merapi/pack").await;
+    assert_eq!(pack_status, StatusCode::OK);
+    let manifest: RegionPackManifest =
+        serde_json::from_value(pack_body).expect("valid RegionPackManifest");
+    assert!(manifest.pmtiles_available_locally);
+    assert_eq!(manifest.shelters.len(), 15);
+    let manifest_edges = manifest.road_graph_sample["edges"]
+        .as_array()
+        .expect("custom graph edges");
+    assert_eq!(manifest_edges.len(), 2);
+    assert_eq!(manifest_edges[0]["id"], "custom-blocked-edge");
+    assert_eq!(manifest_edges[1]["id"], "custom-clear-edge");
+
+    // 3. GET /packs/merapi.pmtiles -> 200 full bytes (even with Accept-Encoding: gzip).
+    let full_req = Request::builder()
+        .method(Method::GET)
+        .uri("/packs/merapi.pmtiles")
+        .header(header::ACCEPT_ENCODING, "gzip")
+        .body(Body::empty())
+        .expect("build GET pmtiles request");
+    let (full_status, full_headers, full_bytes) = send(&app, full_req).await;
+    assert_eq!(full_status, StatusCode::OK);
+    assert_eq!(
+        full_headers
+            .get(header::CONTENT_TYPE)
+            .and_then(|v| v.to_str().ok()),
+        Some("application/vnd.pmtiles")
+    );
+    assert_eq!(
+        full_headers
+            .get(header::ACCEPT_RANGES)
+            .and_then(|v| v.to_str().ok()),
+        Some("bytes")
+    );
+    assert_eq!(
+        full_headers
+            .get(header::CACHE_CONTROL)
+            .and_then(|v| v.to_str().ok()),
+        Some("public, max-age=86400")
+    );
+    assert_eq!(
+        full_headers
+            .get(header::CONTENT_LENGTH)
+            .and_then(|v| v.to_str().ok()),
+        Some(pmtiles_payload.len().to_string().as_str())
+    );
+    assert_eq!(full_bytes.as_slice(), pmtiles_payload);
+
+    // 4. HEAD /packs/merapi.pmtiles -> 200 empty body + Accept-Ranges: bytes.
+    let head_req = Request::builder()
+        .method(Method::HEAD)
+        .uri("/packs/merapi.pmtiles")
+        .header(header::ACCEPT_ENCODING, "gzip")
+        .body(Body::empty())
+        .expect("build HEAD pmtiles request");
+    let (head_status, head_headers, head_bytes) = send(&app, head_req).await;
+    assert_eq!(head_status, StatusCode::OK);
+    assert!(head_bytes.is_empty());
+    assert_eq!(
+        head_headers
+            .get(header::ACCEPT_RANGES)
+            .and_then(|v| v.to_str().ok()),
+        Some("bytes")
+    );
+    assert_eq!(
+        head_headers
+            .get(header::CONTENT_LENGTH)
+            .and_then(|v| v.to_str().ok()),
+        Some(pmtiles_payload.len().to_string().as_str())
+    );
+
+    // 5. Range: bytes=0-6 -> 206 with b"PMTiles" and Content-Range.
+    let range_req = Request::builder()
+        .method(Method::GET)
+        .uri("/packs/merapi.pmtiles")
+        .header(header::RANGE, "bytes=0-6")
+        .body(Body::empty())
+        .expect("build range request");
+    let (range_status, range_headers, range_bytes) = send(&app, range_req).await;
+    assert_eq!(range_status, StatusCode::PARTIAL_CONTENT);
+    assert_eq!(range_bytes.as_slice(), b"PMTiles");
+    assert_eq!(
+        range_headers
+            .get(header::CONTENT_RANGE)
+            .and_then(|v| v.to_str().ok()),
+        Some(format!("bytes 0-6/{}", pmtiles_payload.len()).as_str())
+    );
+    assert_eq!(
+        range_headers
+            .get(header::CONTENT_LENGTH)
+            .and_then(|v| v.to_str().ok()),
+        Some("7")
+    );
+
+    // 6. Range: bytes=-4 -> 206 last 4 bytes.
+    let suffix_req = Request::builder()
+        .method(Method::GET)
+        .uri("/packs/merapi.pmtiles")
+        .header(header::RANGE, "bytes=-4")
+        .body(Body::empty())
+        .expect("build suffix range request");
+    let (suffix_status, suffix_headers, suffix_bytes) = send(&app, suffix_req).await;
+    assert_eq!(suffix_status, StatusCode::PARTIAL_CONTENT);
+    assert_eq!(suffix_bytes.as_slice(), b"WXYZ");
+    let total = pmtiles_payload.len();
+    assert_eq!(
+        suffix_headers
+            .get(header::CONTENT_RANGE)
+            .and_then(|v| v.to_str().ok()),
+        Some(format!("bytes {}-{}/{total}", total - 4, total - 1).as_str())
+    );
+
+    // 7. Out-of-bounds range -> 416 with Content-Range: bytes */<len> and empty body.
+    let oob_req = Request::builder()
+        .method(Method::GET)
+        .uri("/packs/merapi.pmtiles")
+        .header(header::RANGE, "bytes=9999-10000")
+        .body(Body::empty())
+        .expect("build oob range request");
+    let (oob_status, oob_headers, oob_bytes) = send(&app, oob_req).await;
+    assert_eq!(oob_status, StatusCode::RANGE_NOT_SATISFIABLE);
+    assert!(oob_bytes.is_empty());
+    assert_eq!(
+        oob_headers
+            .get(header::CONTENT_RANGE)
+            .and_then(|v| v.to_str().ok()),
+        Some(format!("bytes */{total}").as_str())
+    );
+
+    // 8. Disallowed / traversal / wrong-case / unknown filenames -> 404.
+    for bad_uri in [
+        "/packs/unknown.pmtiles",
+        "/packs/MERAPI.pmtiles",
+        "/packs/merapi.json",
+        "/packs/..%2FCargo.toml",
+    ] {
+        let (status, _, _) = get_bytes(&app, bad_uri).await;
+        assert_eq!(status, StatusCode::NOT_FOUND, "expected 404 for {bad_uri}");
+    }
+
+    // 9. GET /bff/v1/hazards/edge-blocks?region=merapi classifies the custom disk graph edges.
+    let (eb_status, _, eb_body) = get_json(&app, "/bff/v1/hazards/edge-blocks?region=merapi").await;
+    assert_eq!(eb_status, StatusCode::OK);
+    let edge_blocks: EdgeBlockResponse =
+        serde_json::from_value(eb_body).expect("valid EdgeBlockResponse");
+    assert_eq!(edge_blocks.edges.len(), 2);
+    assert_eq!(edge_blocks.edges[0].edge_id, "custom-blocked-edge");
+    assert_eq!(
+        edge_blocks.edges[0].routing_action,
+        backend::models::snapshot::RoutingAction::HardBlock
+    );
+    assert_eq!(edge_blocks.edges[1].edge_id, "custom-clear-edge");
+    assert_eq!(
+        edge_blocks.edges[1].routing_action,
+        backend::models::snapshot::RoutingAction::InfoOnly
+    );
+    assert_eq!(edge_blocks.summary.hard_blocked, 1);
+    assert_eq!(edge_blocks.summary.soft_penalized, 0);
+    assert_eq!(edge_blocks.summary.clear, 1);
+
+    let _ = std::fs::remove_dir_all(&temp_dir);
 }
