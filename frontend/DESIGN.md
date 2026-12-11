@@ -48,23 +48,27 @@ Active semantic palette is strictly limited to **3 PVMBG/VONA core semantic hues
 
 | Token | Hex | Role & Contrast Basis |
 | :--- | :--- | :--- |
-| `--bg-canvas` | `#0F0F0E` | OLED power-saving volcanic obsidian canvas |
-| `--bg-surface` | `#1A1917` | Primary floating instrument panels and turn-by-turn banner |
-| `--bg-elevated` | `#262421` | Recessed metric wells and inactive tab backgrounds |
-| `--ink-primary` | `#F5F3EE` | Primary copy (17.5:1 on canvas, 15.8:1 on surface) |
-| `--ink-secondary` | `#C6C1B7` | Secondary metadata (10.9:1 on canvas, 9.8:1 on surface) |
-| `--ink-inverse` | `#141413` | Text on solid bright semantic buttons (>= 9.5:1 on danger/safe/caution) |
-| `--border-strong` | `#57534E` | Crisp instrument borders in low-light field conditions |
-| `--border-subtle` | `#33302C` | Subtle internal card dividers |
-| `--danger` | `#FCA5A5` | Tier 1 `HARD_BLOCK` foreground and solid CTA fill (10.1:1 on canvas, 8.1:1 on `--danger-bg`, 9.5:1 vs `#141413`) |
-| `--danger-bg` | `#3B1111` | Deep crimson alert wash for critical panels |
-| `--safe` | `#86EFAC` | Validated TES shelters and primary route accent (13.7:1 on canvas, 9.7:1 on `--safe-bg`, 12.9:1 vs `#141413`) |
-| `--safe-bg` | `#0D331E` | Dark civil-defense green safe banner fill |
-| `--caution` | `#FCD34D` | Tier 2 `SOFT_PENALTY` and offline queue highlight (13.5:1 on canvas, 9.8:1 on `--caution-bg`, 12.7:1 vs `#141413`) |
-| `--caution-bg` | `#3B2408` | Deep ochre wash for ashfall and offline warnings |
-| `--warn` | `#FDE047` | Level II Waspada and VONA YELLOW highlight (10.3:1 on `--warn-bg`) |
-| `--warn-bg` | `#362B06` | Dark yellow-ochre tonal advisory wash |
-| `--focus-ring` | `#93C5FD` | High-visibility keyboard `:focus-visible` outline (11.2:1 on canvas) |
+| `--bg-canvas` | `#0B0D10` | Deep obsidian canvas for low-glare night and ashfall readability |
+| `--bg-surface` | `#13161C` | Primary floating instrument panels and turn-by-turn banner |
+| `--bg-elevated` | `#1D222B` | Recessed metric wells and inactive tab backgrounds |
+| `--ink-primary` | `#F3F4F6` | Primary copy (17.7:1 on canvas, 15.9:1 on surface) |
+| `--ink-secondary` | `#A1AAB8` | Secondary metadata (8.4:1 on canvas, 7.6:1 on surface) |
+| `--ink-inverse` | `#0B0D10` | Text on bright semantic accent surfaces |
+| `--border-strong` | `#434C5C` | Crisp instrument borders in low-light field conditions |
+| `--border-subtle` | `#272D38` | Subtle internal card dividers |
+| `--danger` | `#F87171` | Tier 1 `HARD_BLOCK` foreground and border accent |
+| `--danger-bg` | `#2B1115` | Deep crimson alert wash for critical panels |
+| `--safe` | `#4ADE80` | Validated TES shelters and primary route accent |
+| `--safe-bg` | `#0D291A` | Dark civil-defense green safe banner fill |
+| `--caution` | `#FBBF24` | Tier 2 `SOFT_PENALTY` and offline queue highlight |
+| `--caution-bg` | `#2E1F08` | Deep ochre wash for ashfall and offline warnings |
+| `--warn` | `#FACC15` | Level II Waspada and VONA YELLOW highlight |
+| `--warn-bg` | `#2B2408` | Dark yellow-ochre tonal advisory wash |
+| `--focus-ring` | `#60A5FA` | High-visibility keyboard `:focus-visible` outline |
+| `--cta-danger` | `#B91C1C` | Solid emergency CTA fill paired with `--cta-ink` (`#FFFFFF`) |
+| `--cta-safe` | `#15803D` | Solid safe-route / download CTA fill paired with `--cta-ink` (`#FFFFFF`) |
+| `--cta-caution` | `#B45309` | Solid caution report CTA fill paired with `--cta-ink` (`#FFFFFF`) |
+| `--cta-ink` | `#FFFFFF` | High-contrast white label on solid `--cta-*` buttons |
 
 ## Typography Rationale (R-06, R-31)
 

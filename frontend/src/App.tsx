@@ -22,6 +22,7 @@ import {
   RouteSafeIcon,
   VolunteerBarrierIcon,
 } from "./components/Icons";
+import { LandingPage } from "./components/LandingPage";
 import {
   OfflinePackPanel,
   type PackDownloadProgress,
@@ -41,6 +42,10 @@ import {
   type OfflinePackStatus,
 } from "./db/database";
 import type { MapTheme } from "./map/basemapStyle";
+import { readCurrentStandalone, usePwaInstall } from "./hooks/usePwaInstall";
+import { useDisasterAlerts } from "./hooks/useDisasterAlerts";
+import { DisasterAlertBanner } from "./components/DisasterAlertBanner";
+import { createPoskoClosureAlert, detectDisasterAlert } from "./utils/disasterAlert";
 import { EvacuationMap } from "./map/EvacuationMap";
 import {
   registerOfflinePmtilesBlob,
@@ -109,6 +114,16 @@ function readInitialTheme(): MapTheme {
   return "light";
 }
 
+function readInitialLandingState(): boolean {
+  if (typeof window === "undefined" || readCurrentStandalone()) {
+    return false;
+  }
+  if (new URLSearchParams(window.location.search).get("app") === "1") {
+    return false;
+  }
+  return true;
+}
+
 function generateLocalId(): string {
   if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
     return crypto.randomUUID();
@@ -118,6 +133,11 @@ function generateLocalId(): string {
 
 export function App() {
   const [theme, setTheme] = useState<MapTheme>(readInitialTheme);
+  const toggleTheme = useCallback(() => {
+    setTheme((prev) => (prev === "dark" ? "light" : "dark"));
+  }, []);
+  const pwaInstall = usePwaInstall();
+  const [showLanding, setShowLanding] = useState<boolean>(readInitialLandingState);
   const [activeScreen, setActiveScreen] = useState<ActiveScreen>("situation");
   const isNavigating = activeScreen === "navigate";
   const [mobileMapExpanded, setMobileMapExpanded] = useState(false);
@@ -129,6 +149,7 @@ export function App() {
   );
   const [forcedOfflineState, setForcedOfflineState] = useState(false);
   const isOffline = forcedOfflineState || !browserOnline;
+  const disasterAlerts = useDisasterAlerts();
   const volcanoCatalog = useVolcanoCatalog(isOffline);
 
   const [regions, setRegions] = useState<RegionDefinition[]>([...FALLBACK_REGIONS]);
@@ -567,10 +588,38 @@ export function App() {
     const firstRejected = results.find((result) => result.status === "rejected");
     if (accepted.length === 0 && firstRejected) throw firstRejected.reason;
     const changed = await savePoskoUpdates(poskoScopeKey, accepted);
+    const closedCount = accepted.filter((item) => item.closed).length;
+    if (changed > 0 && closedCount > 0) {
+      disasterAlerts.notifyDisaster(
+        createPoskoClosureAlert(currentRegion.name, closedCount, isOffline),
+      );
+    }
     const ignored = messages.length - accepted.length;
     const outcome = changed > 0 ? `${changed} ruas diperbarui dari posko.` : "Pembaruan valid sudah tersimpan.";
     return ignored > 0 ? `${outcome} ${ignored} pesan tidak diterapkan.` : outcome;
-  }, [poskoScope, poskoScopeKey]);
+  }, [poskoScope, poskoScopeKey, disasterAlerts, currentRegion.name, isOffline]);
+
+  useEffect(() => {
+    const activeScenarios = scenarios.filter((s) => activeScenarioIds.includes(s.scenario_id));
+    const detected = detectDisasterAlert({
+      regionName: currentRegion.name,
+      snapshot,
+      locationCheck,
+      activeScenarios,
+      isOffline,
+    });
+    if (detected) {
+      disasterAlerts.notifyDisaster(detected);
+    }
+  }, [
+    currentRegion.name,
+    snapshot,
+    locationCheck,
+    scenarios,
+    activeScenarioIds,
+    isOffline,
+    disasterAlerts.notifyDisaster,
+  ]);
 
   const combinedHazardCollection = useMemo<GeoJsonFeatureCollection>(() => {
     const baseFeatures = snapshot?.hazard_polygons.features ?? [];
@@ -1178,6 +1227,31 @@ export function App() {
     },
   ];
 
+  if (showLanding) {
+    return (
+      <LandingPage
+        theme={theme}
+        onToggleTheme={toggleTheme}
+        isOffline={isOffline}
+        regions={regions}
+        selectedRegionId={selectedRegionId}
+        onSelectRegion={handleSelectRegion}
+        pwaInstall={pwaInstall}
+        disasterAlerts={disasterAlerts}
+        onStartEvacuation={() => {
+          setShowLanding(false);
+          void handleStartEvacuation();
+        }}
+        onEnterApp={(initialScreen) => {
+          if (initialScreen) {
+            setActiveScreen(initialScreen);
+          }
+          setShowLanding(false);
+        }}
+      />
+    );
+  }
+
   return (
     <div className="flex h-dvh w-full max-w-full flex-col overflow-x-hidden bg-[var(--bg-canvas)] text-[var(--ink-primary)]">
       {!isNavigating && (
@@ -1189,11 +1263,22 @@ export function App() {
           forcedOffline={forcedOfflineState}
           snapshotUpdatedAt={snapshot?.generated_at ?? null}
           theme={theme}
-          onToggleTheme={() => setTheme((t) => (t === "dark" ? "light" : "dark"))}
+          onToggleTheme={toggleTheme}
           simulatorOpen={simulatorOpen}
           activeSimulationCount={activeScenarioIds.length}
           onToggleSimulator={() => setSimulatorOpen((prev) => !prev)}
           onOpenPosko={() => setPoskoOpen(true)}
+          onOpenLanding={() => setShowLanding(true)}
+        />
+      )}
+      {disasterAlerts.activeAlert && (
+        <DisasterAlertBanner
+          alert={disasterAlerts.activeAlert}
+          onEvacuate={() => {
+            disasterAlerts.dismissAlert();
+            void handleStartEvacuation();
+          }}
+          onDismiss={disasterAlerts.dismissAlert}
         />
       )}
 
@@ -1352,7 +1437,7 @@ export function App() {
                   }
                 }}
                 aria-current={item.activeMatch ? "page" : undefined}
-                className={`flex min-h-[52px] flex-col items-center justify-center gap-0.5 px-1 py-1.5 text-[11px] font-extrabold transition-colors ${
+                className={`flex min-h-[52px] flex-col items-center justify-center gap-1.5 px-2 py-2 text-[11px] font-extrabold transition-colors ${
                   item.activeMatch
                     ? "bg-[var(--ink-primary)] text-[var(--bg-surface)]"
                     : "text-[var(--ink-secondary)] hover:bg-[var(--bg-elevated)] hover:text-[var(--ink-primary)]"

@@ -52,9 +52,9 @@ export function SimulatorPanel({
           type="button"
           onClick={onClose}
           aria-label="Tutup panel simulator bencana"
-          className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-[4px] border border-[var(--border-strong)] bg-[var(--bg-surface)] text-[var(--ink-primary)] hover:bg-[var(--bg-canvas)]"
+          className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-[4px] border border-[var(--border-strong)] bg-[var(--bg-surface)] text-[var(--ink-primary)] hover:bg-[var(--bg-canvas)]"
         >
-          <CloseIcon size={18} />
+          <CloseIcon size={16} />
         </button>
       </div>
 
@@ -78,7 +78,7 @@ export function SimulatorPanel({
           <h3 className="text-xs font-extrabold uppercase tracking-wide text-[var(--ink-secondary)]">
             1. Posisi Pilot Indoor Demo
           </h3>
-          <div className="grid grid-cols-1 gap-2">
+          <div className="grid grid-cols-1 gap-2.5">
             {PILOT_PRESET_LOCATIONS.map((preset) => {
               const isCurrent =
                 Math.abs(userLocation.lat - preset.lat) < 0.0005 &&
@@ -89,7 +89,7 @@ export function SimulatorPanel({
                   type="button"
                   onClick={() => onSelectPreset(preset)}
                   aria-pressed={isCurrent}
-                  className={`flex min-h-[48px] w-full items-center justify-between gap-2 rounded-[4px] border px-3 py-2 text-left ${
+                  className={`flex min-h-[48px] w-full items-center justify-between gap-2.5 rounded-[4px] border px-3.5 py-2.5 text-left ${
                     isCurrent
                       ? "border-2 border-[var(--border-strong)] bg-[var(--ink-primary)] text-[var(--bg-surface)]"
                       : "border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--ink-primary)] hover:border-[var(--border-strong)]"
@@ -119,7 +119,7 @@ export function SimulatorPanel({
               Skenario simulasi belum tersedia untuk kawasan ini.
             </p>
           ) : (
-            <div className="space-y-2">
+            <div className="space-y-2.5">
               {scenarios.map((scenario) => {
                 const active = activeScenarioIds.includes(scenario.scenario_id);
                 const firstAction =

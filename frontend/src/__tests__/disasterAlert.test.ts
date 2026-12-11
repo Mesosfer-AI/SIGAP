@@ -1,0 +1,133 @@
+import { describe, expect, test } from "bun:test";
+import { createPoskoClosureAlert, detectDisasterAlert } from "../utils/disasterAlert";
+import type {
+  LocationCheckResponse,
+  SimulationScenario,
+  UnifiedHazardSnapshot,
+} from "../types/models";
+
+function makeSnapshot(statusLevel: number, vonaColor: string | null): UnifiedHazardSnapshot {
+  return {
+    snapshot_id: "snap-1",
+    region_id: "merapi",
+    generated_at: "2026-12-12T00:00:00Z",
+    source: "MAGMA Indonesia (PVMBG)",
+    volcano_summary: {
+      ga_code: "MER",
+      smithsonian_id: 263250,
+      name: "Merapi",
+      status_level: statusLevel,
+      status_label: statusLevel >= 4 ? "Level IV (Awas)" : statusLevel === 3 ? "Level III (Siaga)" : "Level II (Waspada)",
+      vona_color: vonaColor,
+      last_var_noticenumber: null,
+      official_recommendations: [],
+    },
+    hazard_polygons: { type: "FeatureCollection", features: [] },
+    advisories_and_press: { visual_cameras: [], press_releases: [] },
+  };
+}
+
+function makeScenario(action: "HARD_BLOCK" | "SOFT_PENALTY"): SimulationScenario {
+  return {
+    scenario_id: "merapi-eruption-lv4",
+    region_id: "merapi",
+    title: "Erupsi Level IV",
+    description: "Simulasi erupsi besar.",
+    is_simulated: true,
+    hazard_polygons: {
+      type: "FeatureCollection",
+      features: [
+        {
+          type: "Feature",
+          geometry: { type: "Point", coordinates: [110.446, -7.54] },
+          properties: { routing_action: action },
+        },
+      ],
+    },
+  };
+}
+
+function makeKrbLocationCheck(): LocationCheckResponse {
+  return {
+    lat: -7.54,
+    lng: 110.446,
+    kab_kota: "Sleman",
+    provinsi: "DI Yogyakarta",
+    official_krb: {
+      namobj: "KRB III Merapi",
+      remark: "Kawasan Rawan Bencana III",
+      indga: 3,
+    },
+    provisional_advisory: null,
+    ground_movement: null,
+    earthquake: null,
+    tsunami: null,
+    nearest_shelter: null,
+  };
+}
+
+describe("Offline Disaster Alert Detection", () => {
+  test("prioritizes active simulation scenario over KRB and PVMBG summary", () => {
+    const alert = detectDisasterAlert({
+      regionName: "G. Merapi",
+      snapshot: makeSnapshot(4, "RED"),
+      locationCheck: makeKrbLocationCheck(),
+      activeScenarios: [makeScenario("HARD_BLOCK")],
+      isOffline: true,
+    });
+
+    expect(alert).not.toBeNull();
+    expect(alert?.source).toBe("simulator");
+    expect(alert?.severity).toBe("critical");
+    expect(alert?.offline).toBe(true);
+  });
+
+  test("prioritizes official KRB location over PVMBG summary when no simulation is active", () => {
+    const alert = detectDisasterAlert({
+      regionName: "G. Merapi",
+      snapshot: makeSnapshot(3, "ORANGE"),
+      locationCheck: makeKrbLocationCheck(),
+      activeScenarios: [],
+      isOffline: true,
+    });
+
+    expect(alert).not.toBeNull();
+    expect(alert?.source).toBe("zone");
+    expect(alert?.severity).toBe("critical");
+  });
+
+  test("detects PVMBG Level III/IV or VONA RED/ORANGE when outside KRB", () => {
+    const alert = detectDisasterAlert({
+      regionName: "G. Semeru",
+      snapshot: makeSnapshot(3, "ORANGE"),
+      locationCheck: null,
+      activeScenarios: [],
+      isOffline: false,
+    });
+
+    expect(alert).not.toBeNull();
+    expect(alert?.source).toBe("pvmbg");
+    expect(alert?.severity).toBe("warning");
+    expect(alert?.offline).toBe(false);
+  });
+
+  test("returns null when conditions are normal", () => {
+    const alert = detectDisasterAlert({
+      regionName: "G. Merapi",
+      snapshot: makeSnapshot(2, "YELLOW"),
+      locationCheck: null,
+      activeScenarios: [],
+      isOffline: true,
+    });
+
+    expect(alert).toBeNull();
+  });
+
+  test("createPoskoClosureAlert creates critical offline posko alert", () => {
+    const alert = createPoskoClosureAlert("G. Merapi", 2, true);
+    expect(alert.source).toBe("posko");
+    expect(alert.severity).toBe("critical");
+    expect(alert.offline).toBe(true);
+    expect(alert.body).toContain("2 ruas");
+  });
+});

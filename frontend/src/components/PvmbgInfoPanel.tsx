@@ -125,8 +125,8 @@ export function PvmbgInfoPanel({
   const pressReleases = snapshot?.advisories_and_press.press_releases ?? [];
 
   return (
-    <section aria-label="Informasi Resmi PVMBG dan Anti-Hoaks" className="space-y-3 p-3">
-      <div className="flex items-start justify-between gap-2">
+    <section aria-label="Informasi Resmi PVMBG dan Anti-Hoaks" className="space-y-4 p-4">
+      <div className="flex items-start justify-between gap-3">
         <div>
           <h2 className="text-sm font-extrabold uppercase tracking-wide text-[var(--ink-primary)]">
             Info Resmi PVMBG & Anti-Hoaks
@@ -141,7 +141,7 @@ export function PvmbgInfoPanel({
           type="button"
           onClick={onRefresh}
           disabled={isOffline || loading}
-          className="inline-flex min-h-[44px] shrink-0 items-center rounded-[4px] border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-3 text-xs font-bold text-[var(--ink-primary)] disabled:opacity-55"
+          className="inline-flex min-h-[44px] shrink-0 items-center rounded-[4px] border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-3.5 text-xs font-bold text-[var(--ink-primary)] disabled:opacity-55"
         >
           {loading ? "Memuat..." : "Muat Ulang"}
         </button>}
@@ -150,7 +150,7 @@ export function PvmbgInfoPanel({
       <div
         role="tablist"
         aria-label="Kategori informasi resmi PVMBG"
-        className="grid grid-cols-2 gap-1.5 sm:grid-cols-5"
+        className="grid grid-cols-2 gap-2.5 sm:grid-cols-5"
       >
         {TABS.map((tab, idx) => {
           const selected = activeTab === tab.id;
@@ -164,7 +164,7 @@ export function PvmbgInfoPanel({
               aria-controls={`panel-${tab.id}`}
               onClick={() => setActiveTab(tab.id)}
               onKeyDown={(e) => handleTabKeyDown(e, idx)}
-              className={`min-h-[44px] rounded-[4px] border px-2 text-xs font-extrabold ${
+              className={`min-h-[44px] rounded-[4px] border px-3 py-2 text-xs font-extrabold ${
                 selected
                   ? "border-[var(--border-strong)] bg-[var(--ink-primary)] text-[var(--bg-surface)]"
                   : "border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--ink-primary)] hover:border-[var(--border-strong)]"
@@ -185,15 +185,15 @@ export function PvmbgInfoPanel({
       )}
 
       {activeTab !== "catalog" && error && !snapshot && (
-        <div role="alert" className="hazard-tier-hard rounded-[6px] p-3 text-xs space-y-2">
+        <div role="alert" className="hazard-tier-hard rounded-[6px] p-4 text-xs space-y-2.5">
           <p className="font-extrabold">Gagal memuat data PVMBG</p>
           <p>{error}</p>
-          <div className="flex flex-wrap gap-2">
+          <div className="flex flex-wrap gap-2.5 pt-1">
             {!isOffline && (
               <button
                 type="button"
                 onClick={onRefresh}
-                className="inline-flex min-h-[44px] items-center rounded-[4px] border border-current bg-[var(--bg-surface)] px-3 font-bold"
+                className="inline-flex min-h-[44px] items-center rounded-[4px] border border-current bg-[var(--bg-surface)] px-3.5 font-bold"
               >
                 Coba Lagi
               </button>
@@ -201,7 +201,7 @@ export function PvmbgInfoPanel({
             <button
               type="button"
               onClick={onOpenOfflinePacks}
-              className="inline-flex min-h-[44px] items-center rounded-[4px] border border-current bg-[var(--bg-surface)] px-3 font-bold text-[var(--ink-primary)]"
+              className="inline-flex min-h-[44px] items-center rounded-[4px] border border-current bg-[var(--bg-surface)] px-3.5 font-bold text-[var(--ink-primary)]"
             >
               Buka Paket Offline
             </button>
@@ -219,12 +219,12 @@ export function PvmbgInfoPanel({
               ? "Perangkat sedang dalam mode offline dan snapshot MAGMA untuk kawasan ini belum tersimpan di IndexedDB."
               : "Data snapshot PVMBG untuk kawasan ini belum tersedia. Muat ulang data atau unduh paket wilayah offline."}
           </p>
-          <div className="flex flex-wrap gap-2">
+          <div className="flex flex-wrap gap-2.5 pt-1">
             {!isOffline && (
               <button
                 type="button"
                 onClick={onRefresh}
-                className="inline-flex min-h-[44px] items-center rounded-[4px] border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-3 font-bold text-[var(--ink-primary)]"
+                className="inline-flex min-h-[44px] items-center rounded-[4px] border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-3.5 font-bold text-[var(--ink-primary)]"
               >
                 Muat Ulang Data PVMBG
               </button>
@@ -232,7 +232,7 @@ export function PvmbgInfoPanel({
             <button
               type="button"
               onClick={onOpenOfflinePacks}
-              className="inline-flex min-h-[44px] items-center rounded-[4px] border border-[var(--border-strong)] bg-[var(--bg-surface)] px-3 font-bold text-[var(--ink-primary)]"
+              className="inline-flex min-h-[44px] items-center rounded-[4px] border border-[var(--border-strong)] bg-[var(--bg-surface)] px-3.5 font-bold text-[var(--ink-primary)]"
             >
               Kelola Paket Offline
             </button>
@@ -247,7 +247,7 @@ export function PvmbgInfoPanel({
           aria-labelledby="tab-vona"
           className="space-y-3"
         >
-          <article className="rounded-[6px] border border-[var(--border-strong)] bg-[var(--bg-surface)] p-3 space-y-2.5">
+          <article className="rounded-[6px] border border-[var(--border-strong)] bg-[var(--bg-surface)] p-4 space-y-3">
             <div className="flex items-center gap-2">
               <VolcanoIcon size={18} className="shrink-0 text-[var(--danger)]" />
               <div>
@@ -303,7 +303,7 @@ export function PvmbgInfoPanel({
                 return (
                   <article
                     key={String(feature.id ?? index)}
-                    className="hazard-tier-soft rounded-[6px] p-3 text-xs space-y-1.5"
+                    className="hazard-tier-soft rounded-[6px] p-4 text-xs space-y-2"
                   >
                     <div className="flex items-center gap-1.5 font-extrabold">
                       <AshPlumeIcon size={16} className="shrink-0" />
@@ -449,7 +449,7 @@ export function PvmbgInfoPanel({
             pressReleases.map((item) => (
               <article
                 key={item.id}
-                className="rounded-[6px] border border-[var(--border-strong)] bg-[var(--bg-surface)] p-3 space-y-2"
+                className="rounded-[6px] border border-[var(--border-strong)] bg-[var(--bg-surface)] p-4 space-y-2.5"
               >
                 <div className="flex items-start gap-2">
                   <InfoFeedIcon size={16} className="mt-0.5 shrink-0 text-[var(--ink-secondary)]" />
@@ -475,7 +475,7 @@ export function PvmbgInfoPanel({
                     href={item.detail_url}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="inline-flex min-h-[44px] items-center rounded-[4px] border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-3 text-xs font-bold text-[var(--ink-primary)] underline"
+                    className="mt-1 inline-flex min-h-[44px] items-center rounded-[4px] border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-3.5 text-xs font-bold text-[var(--ink-primary)] underline"
                   >
                     Baca Sumber Resmi PVMBG
                   </a>

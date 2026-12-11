@@ -179,19 +179,19 @@ export function OfflinePackPanel({
   });
 
   return (
-    <section aria-label="Pengelola Paket Peta dan Routing Offline" className="space-y-3 p-3">
+    <section aria-label="Pengelola Paket Peta dan Routing Offline" className="space-y-4 p-4">
       <div>
         <h2 className="text-sm font-extrabold uppercase tracking-wide text-[var(--ink-primary)]">
           Paket Wilayah Offline (IndexedDB)
         </h2>
-        <p className="mt-0.5 text-xs text-[var(--ink-secondary)]">
+        <p className="mt-1 text-xs text-[var(--ink-secondary)]">
           Unduh peta vektor PMTiles, graf jalan OSM, 15 TES tervalidasi, dan snapshot MAGMA agar
           evakuasi berjalan penuh saat Airplane Mode.
         </p>
       </div>
 
-      <div className="rounded-[6px] border border-[var(--border-strong)] bg-[var(--bg-surface)] p-3 space-y-2">
-        <div className="flex flex-wrap items-center justify-between gap-1">
+      <div className="rounded-[6px] border border-[var(--border-strong)] bg-[var(--bg-surface)] p-4 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <h3 className="text-xs font-extrabold uppercase tracking-wide text-[var(--ink-primary)]">
             Penyimpanan Perangkat
           </h3>
@@ -218,25 +218,25 @@ export function OfflinePackPanel({
             <button
               type="button"
               onClick={handleRequestPersist}
-              className="inline-flex min-h-[44px] items-center rounded-[4px] border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-3 text-xs font-bold text-[var(--ink-primary)]"
+              className="mt-1 inline-flex min-h-[44px] items-center rounded-[4px] border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-3.5 text-xs font-bold text-[var(--ink-primary)]"
             >
               Minta Penyimpanan Persisten
             </button>
           )}
       </div>
 
-      <div className="rounded-[6px] border border-[var(--border-strong)] bg-[var(--bg-surface)] p-3 space-y-2.5">
+      <div className="rounded-[6px] border border-[var(--border-strong)] bg-[var(--bg-surface)] p-4 space-y-3">
         <h3 className="text-xs font-extrabold uppercase tracking-wide text-[var(--ink-primary)]">
           Filter Wilayah Administratif
         </h3>
 
         {isOffline ? (
-          <p className="rounded-[4px] bg-[var(--caution-bg)] px-2.5 py-2 text-xs font-semibold text-[var(--caution)]">
+          <p className="rounded-[4px] bg-[var(--caution-bg)] p-3 text-xs font-semibold text-[var(--caution)]">
             Filter provinsi/kabupaten memerlukan koneksi online. Kedua paket pilot Merapi dan
             Semeru tetap ditampilkan di bawah ini.
           </p>
         ) : (
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
             <div>
               <label
                 htmlFor="filter-province"
@@ -244,23 +244,41 @@ export function OfflinePackPanel({
               >
                 Provinsi
               </label>
-              <select
-                id="filter-province"
-                value={selectedProvinceId}
-                onChange={(e) => {
-                  setSelectedProvinceId(e.target.value);
-                  setSelectedCityId("");
-                }}
-                disabled={areasLoading && provinces.length === 0}
-                className="min-h-[44px] w-full rounded-[4px] border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-2.5 text-xs font-semibold text-[var(--ink-primary)]"
-              >
-                <option value="">Semua Provinsi Pilot</option>
-                {provinces.map((prov) => (
-                  <option key={prov.id} value={prov.id}>
-                    {prov.name}
-                  </option>
-                ))}
-              </select>
+              <div className="relative flex items-center">
+                <select
+                  id="filter-province"
+                  value={selectedProvinceId}
+                  onChange={(e) => {
+                    setSelectedProvinceId(e.target.value);
+                    setSelectedCityId("");
+                  }}
+                  disabled={areasLoading && provinces.length === 0}
+                  className="min-h-[44px] w-full appearance-none rounded-[4px] border border-[var(--border-strong)] bg-[var(--bg-elevated)] pl-3 pr-9 text-xs font-semibold text-[var(--ink-primary)] disabled:opacity-60"
+                >
+                  <option value="">Semua Provinsi Pilot</option>
+                  {provinces.map((prov) => (
+                    <option key={prov.id} value={prov.id}>
+                      {prov.name}
+                    </option>
+                  ))}
+                </select>
+                <svg
+                  width="14"
+                  height="14"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2.5"
+                  strokeLinecap="square"
+                  strokeLinejoin="miter"
+                  aria-hidden="true"
+                  className={`pointer-events-none absolute right-3 text-[var(--ink-primary)] ${
+                    areasLoading && provinces.length === 0 ? "opacity-60" : ""
+                  }`}
+                >
+                  <path d="M6 9L12 15L18 9" />
+                </svg>
+              </div>
             </div>
 
             <div>
@@ -270,20 +288,38 @@ export function OfflinePackPanel({
               >
                 Kabupaten / Kota
               </label>
-              <select
-                id="filter-city"
-                value={selectedCityId}
-                onChange={(e) => setSelectedCityId(e.target.value)}
-                disabled={!selectedProvinceId || cities.length === 0}
-                className="min-h-[44px] w-full rounded-[4px] border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-2.5 text-xs font-semibold text-[var(--ink-primary)] disabled:opacity-60"
-              >
-                <option value="">Semua Kab / Kota</option>
-                {cities.map((city) => (
-                  <option key={city.id} value={city.id}>
-                    {city.name}
-                  </option>
-                ))}
-              </select>
+              <div className="relative flex items-center">
+                <select
+                  id="filter-city"
+                  value={selectedCityId}
+                  onChange={(e) => setSelectedCityId(e.target.value)}
+                  disabled={!selectedProvinceId || cities.length === 0}
+                  className="min-h-[44px] w-full appearance-none rounded-[4px] border border-[var(--border-strong)] bg-[var(--bg-elevated)] pl-3 pr-9 text-xs font-semibold text-[var(--ink-primary)] disabled:opacity-60"
+                >
+                  <option value="">Semua Kab / Kota</option>
+                  {cities.map((city) => (
+                    <option key={city.id} value={city.id}>
+                      {city.name}
+                    </option>
+                  ))}
+                </select>
+                <svg
+                  width="14"
+                  height="14"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2.5"
+                  strokeLinecap="square"
+                  strokeLinejoin="miter"
+                  aria-hidden="true"
+                  className={`pointer-events-none absolute right-3 text-[var(--ink-primary)] ${
+                    !selectedProvinceId || cities.length === 0 ? "opacity-60" : ""
+                  }`}
+                >
+                  <path d="M6 9L12 15L18 9" />
+                </svg>
+              </div>
             </div>
           </div>
         )}
@@ -318,7 +354,7 @@ export function OfflinePackPanel({
             return (
               <article
                 key={region.region_id}
-                className={`rounded-[6px] border bg-[var(--bg-surface)] p-3 space-y-2.5 ${
+                className={`rounded-[6px] border bg-[var(--bg-surface)] p-4 space-y-3 ${
                   isActiveRegion
                     ? "border-2 border-[var(--border-strong)]"
                     : "border-[var(--border-subtle)]"
@@ -346,7 +382,7 @@ export function OfflinePackPanel({
                   )}
                 </div>
 
-                <dl className="grid grid-cols-2 gap-1.5 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-2 text-[11px]">
+                <dl className="grid grid-cols-2 gap-2 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-3 text-[11px]">
                   <div>
                     <dt className="text-[var(--ink-secondary)]">Peta Vektor PMTiles</dt>
                     <dd className="font-telemetry font-bold text-[var(--ink-primary)]">
@@ -418,12 +454,12 @@ export function OfflinePackPanel({
                   </div>
                 )}
 
-                <div className="flex flex-wrap gap-2">
+                <div className="flex flex-wrap gap-2.5 pt-1">
                   <button
                     type="button"
                     disabled={isOffline || Boolean(downloadProgress)}
                     onClick={() => onDownloadPack(region)}
-                    className="inline-flex min-h-[44px] flex-1 items-center justify-center gap-1.5 rounded-[4px] border border-[var(--border-strong)] bg-[var(--safe)] px-3 text-xs font-extrabold text-[var(--ink-inverse)] disabled:opacity-55"
+                    className="inline-flex min-h-[44px] flex-1 items-center justify-center gap-2 rounded-[4px] border border-[var(--border-strong)] bg-[var(--cta-safe)] px-4 text-xs font-extrabold text-[var(--cta-ink)] disabled:opacity-55"
                   >
                     <DownloadPackIcon size={15} />
                     <span>
@@ -441,7 +477,7 @@ export function OfflinePackPanel({
                         type="button"
                         disabled={isOffline || Boolean(downloadProgress)}
                         onClick={() => onRefreshSnapshotOnly(region.region_id)}
-                        className="inline-flex min-h-[44px] items-center rounded-[4px] border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-3 text-xs font-bold text-[var(--ink-primary)] disabled:opacity-55"
+                        className="inline-flex min-h-[44px] items-center rounded-[4px] border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-3.5 text-xs font-bold text-[var(--ink-primary)] disabled:opacity-55"
                       >
                         Perbarui Snapshot
                       </button>
@@ -450,7 +486,7 @@ export function OfflinePackPanel({
                         type="button"
                         disabled={Boolean(downloadProgress)}
                         onClick={() => onDeletePack(region.region_id)}
-                        className="inline-flex min-h-[44px] items-center rounded-[4px] border border-[var(--danger)] bg-[var(--danger-bg)] px-3 text-xs font-bold text-[var(--danger)] disabled:opacity-55"
+                        className="inline-flex min-h-[44px] items-center rounded-[4px] border border-[var(--danger)] bg-[var(--danger-bg)] px-3.5 text-xs font-bold text-[var(--danger)] disabled:opacity-55"
                       >
                         Hapus Paket
                       </button>
@@ -461,7 +497,7 @@ export function OfflinePackPanel({
                     <button
                       type="button"
                       onClick={() => onSelectRegion(region.region_id)}
-                      className="inline-flex min-h-[44px] items-center rounded-[4px] border border-[var(--border-strong)] bg-[var(--bg-surface)] px-3 text-xs font-bold text-[var(--ink-primary)]"
+                      className="inline-flex min-h-[44px] items-center rounded-[4px] border border-[var(--border-strong)] bg-[var(--bg-surface)] px-3.5 text-xs font-bold text-[var(--ink-primary)]"
                     >
                       Pilih Wilayah
                     </button>

@@ -976,7 +976,7 @@ export function EvacuationMap({
                 type="button"
                 onClick={() => setLayerMenuOpen(false)}
                 aria-label="Tutup panel layer peta"
-                className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-[4px] border border-[var(--border-subtle)] text-[var(--ink-primary)] hover:bg-[var(--bg-elevated)]"
+                className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-[4px] border border-[var(--border-subtle)] text-[var(--ink-primary)] hover:bg-[var(--bg-elevated)]"
               >
                 <CloseIcon size={16} />
               </button>

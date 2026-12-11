@@ -14,8 +14,18 @@ export default defineConfig({
     tailwindcss(),
     VitePWA({
       registerType: "autoUpdate",
-      includeAssets: ["icons/sigap-icon.svg"],
+      includeAssets: [
+        "icons/sigap-icon.svg",
+        "icons/pwa-192x192.png",
+        "icons/pwa-512x512.png",
+      ],
+      devOptions: {
+        enabled: true,
+        suppressWarnings: true,
+      },
       manifest: {
+        id: "/",
+        scope: "/",
         name: "SIGAP-Rute: Navigasi Evakuasi Bencana",
         short_name: "SIGAP-Rute",
         lang: "id",
@@ -27,10 +37,28 @@ export default defineConfig({
         theme_color: "#141413",
         icons: [
           {
+            src: "/icons/pwa-192x192.png",
+            sizes: "192x192",
+            type: "image/png",
+            purpose: "any",
+          },
+          {
+            src: "/icons/pwa-512x512.png",
+            sizes: "512x512",
+            type: "image/png",
+            purpose: "any",
+          },
+          {
+            src: "/icons/pwa-512x512.png",
+            sizes: "512x512",
+            type: "image/png",
+            purpose: "maskable",
+          },
+          {
             src: "/icons/sigap-icon.svg",
             sizes: "any",
             type: "image/svg+xml",
-            purpose: "any maskable",
+            purpose: "any",
           },
         ],
       },

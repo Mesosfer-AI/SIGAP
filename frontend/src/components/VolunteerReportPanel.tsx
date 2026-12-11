@@ -79,19 +79,19 @@ export function VolunteerReportPanel({
   );
 
   return (
-    <section aria-label="Formulir Laporan Jalan Terputus Relawan" className="space-y-3 p-3">
+    <section aria-label="Formulir Laporan Jalan Terputus Relawan" className="space-y-4 p-4">
       <div>
         <h2 className="text-sm font-extrabold uppercase tracking-wide text-[var(--ink-primary)]">
           Lapor Hambatan Jalan (Relawan)
         </h2>
-        <p className="mt-0.5 text-xs text-[var(--ink-secondary)]">
+        <p className="mt-1 text-xs text-[var(--ink-secondary)]">
           Blokir lokal radius 100 m langsung aktif pada mesin routing perangkat ini.
         </p>
       </div>
 
       <div
         role="status"
-        className={`rounded-[6px] border p-2.5 text-xs font-bold ${
+        className={`rounded-[6px] border p-3 text-xs font-bold ${
           isOffline
             ? "border-[var(--caution)] bg-[var(--caution-bg)] text-[var(--caution)]"
             : "border-[var(--safe)] bg-[var(--safe-bg)] text-[var(--safe)]"
@@ -102,8 +102,8 @@ export function VolunteerReportPanel({
           : "ONLINE: langsung kirim ke BFF & aktifkan blokir rute lokal 100 m."}
       </div>
 
-      <form onSubmit={handleSubmit} className="space-y-3">
-        <div className="rounded-[6px] border border-[var(--border-strong)] bg-[var(--bg-surface)] p-3 space-y-2">
+      <form onSubmit={handleSubmit} className="space-y-4">
+        <div className="rounded-[6px] border border-[var(--border-strong)] bg-[var(--bg-surface)] p-4 space-y-3">
           <div className="flex items-center justify-between gap-2">
             <div>
               <p className="text-[11px] font-bold uppercase tracking-wide text-[var(--ink-secondary)]">
@@ -116,7 +116,7 @@ export function VolunteerReportPanel({
             <button
               type="button"
               onClick={onUseCurrentLocationForPin}
-              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-[4px] border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-2.5 text-xs font-bold text-[var(--ink-primary)]"
+              className="inline-flex min-h-[44px] items-center gap-2 rounded-[4px] border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-3.5 text-xs font-bold text-[var(--ink-primary)]"
             >
               <GpsTargetIcon size={14} />
               <span>Gunakan Posisi Saya</span>
@@ -136,11 +136,11 @@ export function VolunteerReportPanel({
           )}
         </div>
 
-        <fieldset className="rounded-[6px] border border-[var(--border-strong)] bg-[var(--bg-surface)] p-3">
+        <fieldset className="rounded-[6px] border border-[var(--border-strong)] bg-[var(--bg-surface)] p-4">
           <legend className="px-1 text-xs font-extrabold uppercase tracking-wide text-[var(--ink-primary)]">
             Kategori Hambatan Jalan
           </legend>
-          <div className="mt-1.5 grid grid-cols-1 sm:grid-cols-2 gap-2">
+          <div className="mt-2 grid grid-cols-1 sm:grid-cols-2 gap-2.5">
             {REPORT_CATEGORIES.map((cat) => {
               const checked = category === cat;
               return (
@@ -167,7 +167,7 @@ export function VolunteerReportPanel({
           </div>
         </fieldset>
 
-        <div className="rounded-[6px] border border-[var(--border-strong)] bg-[var(--bg-surface)] p-3 space-y-1.5">
+        <div className="rounded-[6px] border border-[var(--border-strong)] bg-[var(--bg-surface)] p-4 space-y-2">
           <div className="flex items-center justify-between">
             <label
               htmlFor="report-note"
@@ -190,7 +190,7 @@ export function VolunteerReportPanel({
           />
         </div>
 
-        <div className="hazard-tier-soft rounded-[6px] p-2.5 text-xs">
+        <div className="hazard-tier-soft rounded-[6px] p-3 text-xs">
           <div className="flex items-start gap-2">
             <HazardTriangleIcon size={16} className="mt-0.5 shrink-0" />
             <p className="font-extrabold">
@@ -209,7 +209,7 @@ export function VolunteerReportPanel({
         {feedback && (
           <div
             role={feedback.kind === "error" ? "alert" : "status"}
-            className={`rounded-[6px] border p-2.5 text-xs font-bold ${
+            className={`rounded-[6px] border p-3 text-xs font-bold ${
               feedback.kind === "error"
                 ? "border-[var(--danger)] bg-[var(--danger-bg)] text-[var(--danger)]"
                 : "border-[var(--safe)] bg-[var(--safe-bg)] text-[var(--safe)]"
@@ -222,14 +222,14 @@ export function VolunteerReportPanel({
         <button
           type="submit"
           disabled={submitting || !inIndonesia}
-          className="flex min-h-[48px] w-full items-center justify-center gap-2 rounded-[6px] border-2 border-[var(--border-strong)] bg-[var(--caution)] px-4 text-sm font-extrabold text-[var(--ink-inverse)] disabled:opacity-55"
+          className="mt-1 flex min-h-[48px] w-full items-center justify-center gap-2.5 rounded-[6px] border-2 border-[var(--border-strong)] bg-[var(--cta-caution)] px-4 text-sm font-extrabold text-[var(--cta-ink)] disabled:opacity-55"
         >
           <VolunteerBarrierIcon size={18} />
           <span>{submitting ? "Menyimpan Blokir..." : "Blokir Jalur & Simpan Laporan"}</span>
         </button>
       </form>
 
-      <div className="rounded-[6px] border border-[var(--border-strong)] bg-[var(--bg-surface)] p-3 space-y-2.5">
+      <div className="rounded-[6px] border border-[var(--border-strong)] bg-[var(--bg-surface)] p-4 space-y-3">
         <div className="flex items-center justify-between gap-2">
           <div>
             <h3 className="text-xs font-extrabold uppercase tracking-wide text-[var(--ink-primary)]">
@@ -245,7 +245,7 @@ export function VolunteerReportPanel({
             type="button"
             disabled={isOffline || syncing || pendingCount === 0}
             onClick={onSyncNow}
-            className="inline-flex min-h-[44px] shrink-0 items-center rounded-[4px] border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-3 text-xs font-bold text-[var(--ink-primary)] disabled:opacity-50"
+            className="inline-flex min-h-[44px] shrink-0 items-center rounded-[4px] border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-3.5 text-xs font-bold text-[var(--ink-primary)] disabled:opacity-50"
           >
             {syncing ? "Menyinkronkan..." : "Sinkronkan Sekarang"}
           </button>
@@ -288,14 +288,14 @@ export function VolunteerReportPanel({
                   <p className="text-[var(--ink-primary)]">{item.note}</p>
                 )}
 
-                <div className="flex items-center justify-between gap-2 pt-1">
+                <div className="flex items-center justify-between gap-3 pt-2">
                   <span className="text-[10px] font-bold text-[var(--caution)]">
                     Belum Terverifikasi PVMBG · Blokir 100 m
                   </span>
                   <button
                     type="button"
                     onClick={() => onDeleteLocalReport(item.local_id)}
-                    className="inline-flex min-h-[44px] items-center rounded-[4px] border border-[var(--danger)] bg-[var(--danger-bg)] px-2.5 text-[11px] font-bold text-[var(--danger)]"
+                    className="inline-flex min-h-[44px] items-center rounded-[4px] border border-[var(--danger)] bg-[var(--danger-bg)] px-3.5 text-[11px] font-bold text-[var(--danger)]"
                   >
                     Hapus Blokir Lokal
                   </button>

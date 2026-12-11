@@ -85,12 +85,12 @@ export function ActiveNavigationPanel({
       aria-label="Panduan Navigasi Evakuasi Aktif"
       className="pointer-events-none absolute inset-0 z-30 flex flex-col items-start gap-2 px-3 pt-[max(0.75rem,env(safe-area-inset-top))] pb-[max(1.75rem,env(safe-area-inset-bottom))]"
     >
-      <div className="pointer-events-auto flex shrink-0 gap-2">
+      <div className="pointer-events-auto flex shrink-0 gap-2.5">
         <button
           type="button"
           onClick={onEndNavigation}
           autoFocus
-          className="inline-flex min-h-[44px] shrink-0 items-center gap-2 rounded-[4px] border border-[var(--border-strong)] bg-[var(--bg-surface)] px-2.5 text-xs font-extrabold text-[var(--ink-primary)] shadow-sm hover:bg-[var(--bg-elevated)]"
+          className="inline-flex min-h-[44px] shrink-0 items-center gap-2 rounded-[4px] border border-[var(--border-strong)] bg-[var(--bg-surface)] px-3.5 text-xs font-extrabold text-[var(--ink-primary)] shadow-sm hover:bg-[var(--bg-elevated)]"
         >
           <BackArrowIcon size={16} />
           Kembali ke Peta
@@ -113,7 +113,7 @@ export function ActiveNavigationPanel({
         {gpsStatus && <p role="status" className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-2 text-xs font-semibold">{gpsStatus}</p>}
         {offRoute && <p role="status" className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-2 text-xs font-semibold">Posisi Anda berada di luar jalur yang ditampilkan.</p>}
         {selected && upcomingStep && !offRoute && (
-          <div aria-live="polite" className="rounded-[6px] border-2 border-[var(--border-strong)] bg-[var(--safe)] p-3.5 text-[var(--ink-inverse)] shadow-sm">
+          <div aria-live="polite" className="rounded-[6px] border-2 border-[var(--border-strong)] bg-[var(--cta-safe)] p-3.5 text-[var(--cta-ink)] shadow-sm">
             <div className="flex items-start gap-3">
               <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-[4px] border-2 border-current/40 bg-black/15">
                 <TurnArrowIcon maneuver={upcomingStep.maneuver} size={28} />
@@ -201,11 +201,11 @@ export function ActiveNavigationPanel({
               <p className="font-extrabold">Gagal menghitung jalur evakuasi</p>
               <p className="mt-1 leading-relaxed">{routingError}</p>
             </div>
-            <div className="flex flex-wrap gap-2">
+            <div className="flex flex-wrap gap-2.5 pt-1">
               <button
                 type="button"
                 onClick={onOpenOfflinePacks}
-                className="inline-flex min-h-[44px] items-center rounded-[4px] border border-current bg-[var(--bg-surface)] px-3 text-xs font-extrabold text-[var(--ink-primary)]"
+                className="inline-flex min-h-[44px] items-center rounded-[4px] border border-current bg-[var(--bg-surface)] px-3.5 text-xs font-extrabold text-[var(--ink-primary)]"
               >
                 Buka Paket Offline
               </button>
@@ -229,13 +229,13 @@ export function ActiveNavigationPanel({
               </div>
             </div>
 
-            <div className="flex flex-wrap gap-2">
+            <div className="flex flex-wrap gap-2.5 pt-1">
               {PILOT_PRESET_LOCATIONS.map((preset) => (
                 <button
                   key={preset.id}
                   type="button"
                   onClick={() => onSelectPreset(preset)}
-                  className="min-h-[44px] rounded-[4px] border border-current bg-[var(--bg-surface)] px-3 text-xs font-bold text-[var(--ink-primary)]"
+                  className="min-h-[44px] rounded-[4px] border border-current bg-[var(--bg-surface)] px-3.5 text-xs font-bold text-[var(--ink-primary)]"
                 >
                   Ubah ke {preset.label}
                 </button>
@@ -244,7 +244,7 @@ export function ActiveNavigationPanel({
                 <button
                   type="button"
                   onClick={onResetSimulations}
-                  className="min-h-[44px] rounded-[4px] border border-current bg-[var(--bg-surface)] px-3 text-xs font-extrabold text-[var(--danger)]"
+                  className="min-h-[44px] rounded-[4px] border border-current bg-[var(--bg-surface)] px-3.5 text-xs font-extrabold text-[var(--danger)]"
                 >
                   Reset Simulasi
                 </button>
@@ -335,11 +335,11 @@ export function ActiveNavigationPanel({
               </details>
             </div>
 
-            <div className="flex flex-wrap gap-2">
+            <div className="flex flex-wrap gap-2.5 pt-1">
               <button
                 type="button"
                 onClick={onOpenReportFromNav}
-                className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-[4px] border border-[var(--caution)] bg-[var(--caution-bg)] px-3 text-xs font-extrabold text-[var(--caution)]"
+                className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-[4px] border border-[var(--caution)] bg-[var(--caution-bg)] px-3.5 text-xs font-extrabold text-[var(--caution)]"
               >
                 <VolunteerBarrierIcon size={16} />
                 <span>Lapor Jalan Terputus</span>
@@ -347,14 +347,14 @@ export function ActiveNavigationPanel({
               <button
                 type="button"
                 onClick={onOpenPosko}
-                className="inline-flex min-h-[44px] items-center rounded-[4px] border border-[var(--border-strong)] px-3 text-xs font-bold"
+                className="inline-flex min-h-[44px] items-center rounded-[4px] border border-[var(--border-strong)] px-3.5 text-xs font-bold"
               >
                 Posko
               </button>
               <button
                 type="button"
                 onClick={onOpenSimulator}
-                className="inline-flex min-h-[44px] items-center gap-2 rounded-[4px] border border-[var(--border-strong)] px-3 text-xs font-bold"
+                className="inline-flex min-h-[44px] items-center gap-2 rounded-[4px] border border-[var(--border-strong)] px-3.5 text-xs font-bold"
               >
                 <SimulatorIcon size={16} />
                 Simulasi
@@ -377,14 +377,14 @@ export function ActiveNavigationPanel({
                     <button
                       type="button"
                       onClick={() => onSelectAlternativeShelter("")}
-                      className="inline-flex min-h-[44px] items-center rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 text-xs font-bold text-[var(--ink-primary)] underline"
+                      className="inline-flex min-h-[44px] items-center rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3.5 text-xs font-bold text-[var(--ink-primary)] underline"
                     >
                       Otomatis Terdekat
                     </button>
                   )}
                 </div>
 
-                <div className="space-y-1.5">
+                <div className="space-y-2.5">
                   {plan.candidates.slice(0, 3).map((candidate, idx) => {
                     const isCurrent =
                       candidate.shelter.shelter_id === selected.shelter.shelter_id;
@@ -396,7 +396,7 @@ export function ActiveNavigationPanel({
                           onSelectAlternativeShelter(candidate.shelter.shelter_id)
                         }
                         aria-pressed={isCurrent}
-                        className={`flex min-h-[48px] w-full items-center justify-between gap-2 rounded-[4px] border px-3 py-2 text-left ${
+                        className={`flex min-h-[48px] w-full items-center justify-between gap-2.5 rounded-[4px] border px-3.5 py-2.5 text-left ${
                           isCurrent
                             ? "border-2 border-[var(--safe)] bg-[var(--safe-bg)] text-[var(--safe)]"
                             : "border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--ink-primary)] hover:border-[var(--border-strong)]"

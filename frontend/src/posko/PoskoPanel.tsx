@@ -64,8 +64,8 @@ export function PoskoPanel({ configured, graphId, updates, onMessages, onClose }
     >
       <header className="mb-3 flex items-center justify-between gap-2">
         <h2 id="posko-title" className="font-extrabold">Pembaruan Posko</h2>
-        <button type="button" aria-label="Tutup panel posko" onClick={onClose} className="grid size-11 place-items-center rounded border border-[var(--border-subtle)]">
-          <CloseIcon size={18} />
+        <button type="button" aria-label="Tutup panel posko" onClick={onClose} className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--ink-primary)]">
+          <CloseIcon size={16} />
         </button>
       </header>
       {!configured ? (

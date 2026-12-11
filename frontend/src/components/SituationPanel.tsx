@@ -66,11 +66,16 @@ export function SituationPanel({
   const isCriticalVolcano = (volcano?.status_level ?? 0) >= 3 || volcano?.vona_color === "RED";
 
   return (
-    <section aria-label="Peta Situasi dan Pemeriksaan Lokasi" className="space-y-3 p-3">
-      <div className="rounded-[6px] border border-[var(--border-strong)] bg-[var(--bg-surface)] p-3">
-        <div className="flex items-start justify-between gap-2">
-          <div className="flex items-center gap-2 min-w-0">
-            <VolcanoIcon size={18} className="shrink-0 text-[var(--danger)]" />
+    <section aria-label="Peta Situasi dan Pemeriksaan Lokasi" className="space-y-4 p-4">
+      <div className="rounded-[6px] border border-[var(--border-strong)] bg-[var(--bg-surface)] p-4">
+        <div className="flex items-start justify-between gap-2.5">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <span
+              aria-hidden="true"
+              className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)]"
+            >
+              <VolcanoIcon size={16} className="text-[var(--danger)]" />
+            </span>
             <div className="min-w-0">
               <h2 className="text-sm font-extrabold text-[var(--ink-primary)] truncate">
                 {volcano ? `G. ${volcano.name.replace(/^G\.\s*/i, "")}` : region.name}
@@ -85,7 +90,7 @@ export function SituationPanel({
             <button
               type="button"
               onClick={onOpenOfflinePacks}
-              className="inline-flex min-h-[44px] shrink-0 items-center gap-1 rounded-[4px] border border-[var(--safe)] bg-[var(--safe-bg)] px-2.5 py-1 text-[11px] font-bold text-[var(--safe)]"
+              className="inline-flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-[4px] border border-[var(--safe)]/65 bg-[var(--safe-bg)] px-3 py-1.5 text-[11px] font-bold text-[var(--safe)]"
             >
               <CheckCircleIcon size={13} />
               <span>{packStatus.pack?.official_krb_zones ? "SIAP OFFLINE" : "PETA OFFLINE"}</span>
@@ -94,7 +99,7 @@ export function SituationPanel({
             <button
               type="button"
               onClick={onOpenOfflinePacks}
-              className="inline-flex min-h-[44px] shrink-0 items-center rounded-[4px] border border-[var(--caution)] bg-[var(--caution-bg)] px-2.5 py-1 text-[11px] font-bold text-[var(--caution)]"
+              className="inline-flex min-h-[44px] shrink-0 items-center rounded-[4px] border border-[var(--caution)]/65 bg-[var(--caution-bg)] px-3 py-1.5 text-[11px] font-bold text-[var(--caution)]"
             >
               Belum Unduh Paket
             </button>
@@ -102,7 +107,7 @@ export function SituationPanel({
         </div>
 
         {snapshotLoading && !snapshot && (
-          <p className="mt-2.5 rounded-[4px] bg-[var(--bg-elevated)] p-2 text-xs text-[var(--ink-secondary)]">
+          <p className="mt-3 rounded-[4px] bg-[var(--bg-elevated)] p-2.5 text-xs text-[var(--ink-secondary)]">
             Memuat snapshot bahaya resmi MAGMA PVMBG...
           </p>
         )}
@@ -110,14 +115,16 @@ export function SituationPanel({
         {snapshotError && !snapshot && (
           <div
             role="alert"
-            className="mt-2.5 rounded-[4px] border border-[var(--danger)] bg-[var(--danger-bg)] p-2.5 text-xs text-[var(--danger)]"
+            className="mt-3 rounded-[4px] border border-[var(--danger)]/45 border-l-4 border-l-[var(--danger)] bg-[var(--danger-bg)] p-3 text-xs"
           >
-            <p className="font-bold">Snapshot bahaya belum tersedia.</p>
-            <p className="mt-0.5">{snapshotError}</p>
+            <p className="font-extrabold text-[var(--danger)]">
+              Snapshot bahaya belum tersedia.
+            </p>
+            <p className="mt-1 text-[var(--ink-primary)]">{snapshotError}</p>
             <button
               type="button"
               onClick={onRetrySnapshot}
-              className="mt-2 inline-flex min-h-[44px] items-center rounded-[4px] border border-[var(--danger)] bg-[var(--bg-surface)] px-3 font-bold text-[var(--danger)]"
+              className="mt-3 inline-flex min-h-[40px] items-center rounded-[4px] border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-3.5 font-bold text-[var(--ink-primary)]"
             >
               Coba Muat Ulang
             </button>
@@ -125,7 +132,7 @@ export function SituationPanel({
         )}
 
         {volcano && (
-          <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
+          <div className="mt-3 flex flex-wrap items-center gap-2">
             <span
               className={`rounded-[4px] border px-2 py-1 text-xs font-extrabold ${
                 isCriticalVolcano
@@ -156,7 +163,7 @@ export function SituationPanel({
         type="button"
         onClick={onStartEvacuation}
         disabled={graphLoading}
-        className="flex min-h-[56px] w-full items-center justify-center gap-2.5 rounded-[6px] border-2 border-[var(--border-strong)] bg-[var(--danger)] px-4 py-3 text-base font-extrabold tracking-wide text-[var(--ink-inverse)] shadow-sm transition-opacity hover:opacity-95 disabled:opacity-60"
+        className="flex min-h-[56px] w-full items-center justify-center gap-2.5 rounded-[6px] border-2 border-[var(--border-strong)] bg-[var(--cta-danger)] px-4 py-3 text-base font-extrabold tracking-wide text-[var(--cta-ink)] shadow-sm transition-opacity hover:opacity-95 disabled:opacity-60"
       >
         <RouteSafeIcon size={22} />
         <span>
@@ -169,19 +176,19 @@ export function SituationPanel({
       </button>
 
       {!graphReady && !graphLoading && isOffline && (
-        <div className="rounded-[6px] border border-[var(--caution)] bg-[var(--caution-bg)] p-2.5 text-xs text-[var(--caution)]">
+        <div className="rounded-[6px] border border-[var(--caution)] bg-[var(--caution-bg)] p-3 text-xs text-[var(--caution)]">
           <p className="font-bold">Graf jalan wilayah ini belum tersimpan di perangkat.</p>
           <button
             type="button"
             onClick={onOpenOfflinePacks}
-            className="mt-1.5 inline-flex min-h-[44px] items-center rounded-[4px] border border-[var(--caution)] bg-[var(--bg-surface)] px-3 font-bold text-[var(--caution)]"
+            className="mt-3 inline-flex min-h-[44px] items-center rounded-[4px] border border-[var(--caution)] bg-[var(--bg-surface)] px-3.5 font-bold text-[var(--caution)]"
           >
             Buka Paket Offline
           </button>
         </div>
       )}
 
-      <div className="rounded-[6px] border border-[var(--border-strong)] bg-[var(--bg-surface)] p-3 space-y-3">
+      <div className="rounded-[6px] border border-[var(--border-strong)] bg-[var(--bg-surface)] p-4 space-y-3.5">
         <div className="flex items-start justify-between gap-2">
           <div>
             <h2 className="text-sm font-extrabold text-[var(--ink-primary)]">
@@ -196,11 +203,11 @@ export function SituationPanel({
           </div>
         </div>
 
-        <div className="flex flex-wrap gap-2">
+        <div className="flex flex-wrap gap-2.5 pt-1">
           <button
             type="button"
             onClick={onUseGps}
-            className="inline-flex min-h-[44px] items-center gap-1.5 rounded-[4px] border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-3 text-xs font-bold text-[var(--ink-primary)] hover:bg-[var(--bg-canvas)]"
+            className="inline-flex min-h-[44px] items-center gap-2 rounded-[4px] border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-3.5 text-xs font-bold text-[var(--ink-primary)] hover:bg-[var(--bg-canvas)]"
           >
             <GpsTargetIcon size={15} />
             <span>Gunakan GPS</span>
@@ -209,7 +216,7 @@ export function SituationPanel({
             type="button"
             onClick={onRecheckLocation}
             disabled={locationLoading}
-            className="inline-flex min-h-[44px] items-center rounded-[4px] border border-[var(--border-strong)] bg-[var(--bg-surface)] px-3 text-xs font-bold text-[var(--ink-primary)] hover:bg-[var(--bg-elevated)] disabled:opacity-60"
+            className="inline-flex min-h-[44px] items-center rounded-[4px] border border-[var(--border-strong)] bg-[var(--bg-surface)] px-3.5 text-xs font-bold text-[var(--ink-primary)] hover:bg-[var(--bg-elevated)] disabled:opacity-60"
           >
             {locationLoading ? "Memeriksa..." : "Cek Ulang Lokasi"}
           </button>
@@ -222,10 +229,10 @@ export function SituationPanel({
         )}
 
         <div>
-          <p className="mb-1.5 text-[11px] font-bold uppercase tracking-wide text-[var(--ink-secondary)]">
+          <p className="mb-2 text-[11px] font-bold uppercase tracking-wide text-[var(--ink-secondary)]">
             Preset Titik Pilot Lapangan
           </p>
-          <div className="flex flex-wrap gap-1.5">
+          <div className="flex flex-wrap gap-2.5">
             {PILOT_PRESET_LOCATIONS.map((preset) => {
               const isSelected =
                 Math.abs(userLocation.lat - preset.lat) < 0.0005 &&
@@ -236,7 +243,7 @@ export function SituationPanel({
                   type="button"
                   onClick={() => onSelectPreset(preset)}
                   aria-pressed={isSelected}
-                  className={`min-h-[44px] rounded-[4px] border px-3 text-xs font-bold ${
+                  className={`min-h-[44px] rounded-[4px] border px-3.5 py-2 text-xs font-bold ${
                     isSelected
                       ? "border-[var(--border-strong)] bg-[var(--ink-primary)] text-[var(--bg-surface)]"
                       : "border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--ink-primary)] hover:border-[var(--border-strong)]"
@@ -250,7 +257,7 @@ export function SituationPanel({
         </div>
 
         {locationLoading && (
-          <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-2.5 text-xs text-[var(--ink-secondary)]">
+          <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-3 text-xs text-[var(--ink-secondary)]">
             Memeriksa posisi terhadap poligon KRB resmi PVMBG dan gerakan tanah...
           </div>
         )}
@@ -258,7 +265,7 @@ export function SituationPanel({
         {!locationLoading && locationError && (
           <div
             role="alert"
-            className="rounded-[4px] border border-[var(--danger)] bg-[var(--danger-bg)] p-2.5 text-xs text-[var(--danger)]"
+            className="rounded-[4px] border border-[var(--danger)] bg-[var(--danger-bg)] p-3 text-xs text-[var(--danger)]"
           >
             <p className="font-bold">Gagal memeriksa keamanan lokasi</p>
             <p className="mt-0.5">{locationError}</p>
@@ -266,14 +273,14 @@ export function SituationPanel({
         )}
 
         {!locationLoading && !locationError && !locationCheck && (
-          <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-2.5 text-xs text-[var(--ink-secondary)]">
+          <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-3 text-xs text-[var(--ink-secondary)]">
             Belum ada hasil pemeriksaan lokasi. Tekan Cek Ulang Lokasi untuk memeriksa zona bahaya.
           </div>
         )}
 
         {!locationLoading && !locationError && locationCheck && (
-          <div className="space-y-2.5">
-            <div className="rounded-[4px] border border-[var(--border-strong)] bg-[var(--bg-elevated)] p-2.5">
+          <div className="space-y-3">
+            <div className="rounded-[4px] border border-[var(--border-strong)] bg-[var(--bg-elevated)] p-3">
               <div className="flex items-center justify-between gap-2">
                 <h3 className="text-xs font-extrabold uppercase tracking-wide text-[var(--ink-primary)]">
                   Zona Resmi PVMBG
@@ -285,7 +292,7 @@ export function SituationPanel({
                 )}
               </div>
 
-              <dl className="mt-2 grid grid-cols-1 gap-1.5 text-xs">
+              <dl className="mt-2.5 grid grid-cols-1 gap-2 text-xs">
                 <div className="flex items-baseline justify-between gap-2">
                   <dt className="text-[var(--ink-secondary)]">Status KRB Gunung Api</dt>
                   <dd
@@ -347,7 +354,7 @@ export function SituationPanel({
             </div>
 
             {locationCheck.provisional_advisory && (
-              <div className="hazard-tier-info rounded-[4px] p-2.5 text-xs">
+              <div className="hazard-tier-info rounded-[4px] p-3 text-xs">
                 <div className="flex items-center gap-1.5 font-extrabold text-[var(--ink-primary)]">
                   <HazardTriangleIcon size={15} className="shrink-0 text-[var(--caution)]" />
                   <h3>Pemodelan Provisional (volcano_advisory)</h3>
