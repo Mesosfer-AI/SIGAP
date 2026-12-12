@@ -26,7 +26,12 @@ services:
       REDIS_URL: redis://redis:6379
       REGION_PACK_DIR: /app/data/packs
     volumes:
-      - ./backend/data/packs:/app/data/packs:ro
+      - type: bind
+        source: ${SIGAP_PACK_DIR:-./backend/data/packs}
+        target: /app/data/packs
+        read_only: true
+        bind:
+          create_host_path: false
     depends_on:
       postgres:
         condition: service_healthy

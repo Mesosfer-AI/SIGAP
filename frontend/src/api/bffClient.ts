@@ -202,11 +202,23 @@ export async function fetchRegions(): Promise<RegionDefinition[]> {
 }
 
 export async function fetchRegionPack(regionId: string): Promise<RegionPackManifest> {
-  return fetchJsonWithTimeout<RegionPackManifest>(
-    `/bff/v1/regions/${encodeURIComponent(regionId)}/pack`,
-    {},
-    15000,
-  );
+  try {
+    return await fetchJsonWithTimeout<RegionPackManifest>(
+      `/bff/v1/regions/${encodeURIComponent(regionId)}/pack`,
+      {},
+      15000,
+    );
+  } catch (error) {
+    if (error instanceof BffHttpError && error.status === 503 &&
+      error.code === "SERVICE_UNAVAILABLE") {
+      throw new BffHttpError(
+        error.status,
+        "Graf jalan wilayah belum tersedia di server. Rute memerlukan paket yang sudah tersimpan di perangkat atau paket yang tersedia di server.",
+        error.code,
+      );
+    }
+    throw error;
+  }
 }
 
 export async function downloadPmtilesBlob(

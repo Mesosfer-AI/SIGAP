@@ -47,6 +47,8 @@ Jika sudah memiliki `backend/.env`, pertahankan file tersebut. Isi variabel beri
 
 Simpan rahasia hanya di backend. Variabel `VITE_*` dapat dibaca pengguna dari hasil build frontend.
 
+Siapkan [folder paket di host Docker](#peta-offline) sebelum menjalankan Compose. Bila paket disimpan di luar direktori proyek, atur `SIGAP_PACK_DIR` di `.env` utama ke path folder tersebut pada host Docker. Pada instalasi yang hanya membutuhkan tampilan peta online, buat folder kosong secara eksplisit. Pencarian rute Merapi dan Semeru memerlukan graf wilayahnya.
+
 ```powershell
 docker compose up -d --build --wait
 docker compose ps
@@ -68,6 +70,8 @@ python scripts/build_region_packs.py --regions merapi semeru
 ```
 
 Skrip mengambil peta dasar dari Protomaps dan jalan OpenStreetMap dari Overpass. Hasilnya berupa file `.pmtiles` dan `.graph.json` di `backend/data/packs/`. Compose memasang direktori ini dalam mode baca saja.
+
+Jika paket sudah dibuat di mesin lain, salin kedua jenis file ke folder yang dipasang pada host Docker. Pastikan file dapat dibaca oleh pengguna backend. Jika sebelumnya container dipasang ke folder yang keliru, terapkan ulang lewat `docker compose up -d backend`. Cek endpoint `/bff/v1/regions/merapi/pack` dan `/packs/merapi.pmtiles` melalui alamat aplikasi. Keduanya perlu merespons `200` untuk paket Merapi yang siap diunduh. Lakukan pengecekan yang sama untuk Semeru.
 
 Di aplikasi, buka **Paket**, pilih wilayah, lalu tekan **Unduh Paket Offline**. Setelah selesai, uji dengan memutus koneksi dan membuka kembali peta. Data yang tersimpan di perangkat tidak menerima pembaruan selama offline.
 
