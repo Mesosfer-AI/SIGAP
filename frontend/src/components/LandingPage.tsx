@@ -53,12 +53,7 @@ export function LandingPage({
       <header className="sticky top-0 z-20 w-full border-b-2 border-[var(--border-strong)] bg-[var(--bg-surface)] px-4 py-3 sm:px-6 lg:px-8">
         <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 sm:gap-4">
           <div className="flex items-center gap-2.5">
-            <span
-              aria-hidden="true"
-              className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-[4px] border border-[var(--border-strong)] bg-[#141413] text-xs font-extrabold tracking-tight text-[#F5F3EE]"
-            >
-              SR
-            </span>
+            <img src="/icons/sigap-rute.svg" alt="" className="h-9 w-9 shrink-0" />
             <div className="leading-tight">
               <p className="text-sm sm:text-base font-extrabold tracking-tight text-[var(--ink-primary)]">
                 SIGAP-Rute

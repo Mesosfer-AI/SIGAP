@@ -181,7 +181,7 @@ export async function dispatchLocalDisasterNotification(
   const notifOptions: NotificationOptions = {
     body: alert.body,
     tag: alert.id,
-    icon: "/icons/sigap-icon.svg",
+    icon: "/icons/sigap-rute.svg",
     requireInteraction: alert.severity === "critical",
   };
 

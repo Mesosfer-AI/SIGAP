@@ -1,0 +1,122 @@
+<p align="center">
+  <img src="frontend/public/icons/sigap-rute-192.png" width="104" height="104" alt="Logo SIGAP-Rute">
+</p>
+
+# SIGAP-Rute
+
+SIGAP-Rute membantu warga melihat posisi mereka terhadap zona bahaya gunung api dan mencari jalan keluar. Aplikasi web ini memadukan rekomendasi MAGMA Indonesia, peta Kawasan Rawan Bencana (KRB) PVMBG, dan jaringan jalan OpenStreetMap.
+
+[Jalankan dengan Docker](#jalankan-dengan-docker) · [Peta offline](#peta-offline) · [Pengembangan](#pengembangan-lokal) · [Dokumentasi](docs/README.md)
+
+> [!IMPORTANT]
+> Rute yang dihitung aplikasi adalah perkiraan. Kondisi jalan di lapangan bisa berubah. Periksa waktu pembaruan data dan ikuti arahan petugas. Posisi di luar zona yang terpetakan tidak menjamin keamanan.
+
+## Cara kerja
+
+1. **Pilih gunung** dari katalog MAGMA. Peta menampilkan status aktivitas, rekomendasi, dan batas KRB sesuai data yang tersedia.
+2. **Izinkan akses lokasi** atau pilih dan konfirmasi titik awal di peta. Jika titik berada di dalam zona yang terpetakan, aplikasi otomatis mencari jalan keluar.
+3. **Periksa hasilnya.** Jika ada jalur yang memenuhi syarat, peta menampilkan rute, jarak, dan petunjuk arah. Di wilayah yang mendukung pos evakuasi, pengguna juga dapat memilih pos aktif yang sudah diverifikasi.
+
+Relawan dapat mengusulkan pos dan melaporkan hambatan jalan. Operator meninjau laporan sebelum aplikasi menggunakannya untuk memblokir ruas jalan. Setiap pos memiliki masa berlaku verifikasi.
+
+### Cakupan data
+
+| Fitur | Ketersediaan |
+| --- | --- |
+| Status gunung api | Mengikuti katalog MAGMA. Backend menyimpan respons sementara. Perhatikan waktu pembaruan saat layanan sumber terganggu. |
+| Zona bahaya | Peta KRB tersimpan dalam proyek. Rekomendasi aktivitas diperbarui dari MAGMA. Ketersediaan kedua lapisan berbeda untuk tiap gunung. |
+| Pencarian jalan keluar | Memerlukan batas zona, titik awal yang cukup dekat dengan jalan, dan jaringan jalan yang terhubung ke luar zona. Untuk gunung tanpa graf lokal, backend dapat meminta data jalan di sekitar puncak melalui Overpass. |
+| Navigasi offline | Paket bawaan dapat dibuat untuk Merapi dan Semeru. Pengguna perlu mengunduh paket saat masih terhubung ke internet. |
+
+## Jalankan dengan Docker
+
+Siapkan Git, Docker Compose v2.24 atau lebih baru dengan container Linux, serta kredensial API MAGMA. Jalankan perintah berikut di PowerShell.
+
+```powershell
+git clone https://github.com/Mesosfer-AI/SIGAP.git
+Set-Location SIGAP
+Copy-Item backend/.env.example backend/.env
+```
+
+Jika sudah memiliki `backend/.env`, pertahankan file tersebut. Isi variabel berikut di dalamnya.
+
+| Variabel | Kegunaan |
+| --- | --- |
+| `MAGMA_APP_ID` dan `MAGMA_SECRET_KEY` | Wajib untuk menjalankan backend dalam mode produksi. |
+| `REPORT_ADMIN_TOKEN` | Token privat untuk operator yang memverifikasi laporan dan pos. |
+
+Simpan rahasia hanya di backend. Variabel `VITE_*` dapat dibaca pengguna dari hasil build frontend.
+
+```powershell
+docker compose up -d --build --wait
+docker compose ps
+```
+
+Buka **[SIGAP-Rute di localhost:8081](http://localhost:8081)**. Cek [status backend](http://localhost:8081/bff/v1/health) untuk melihat koneksi PostgreSQL dan Redis, status autentikasi MAGMA, serta waktu sinkronisasi terakhir. Status container yang sehat belum menjamin sinkronisasi data berhasil.
+
+Nginx melayani frontend dan meneruskan `/bff/` serta `/packs/` ke backend Rust. Compose mengatur koneksi database dan Redis ke layanan internal. Untuk mengganti port web, atur `FRONTEND_PORT` di `.env` pada direktori utama proyek.
+
+> [!NOTE]
+> Konfigurasi bawaan memakai port lokal dan kata sandi database pengembangan. Untuk server baru, atur `POSTGRES_PASSWORD` di `.env` sebelum volume PostgreSQL pertama kali dibuat. Gunakan HTTPS untuk akses GPS dan PWA dari perangkat lain.
+
+## Peta offline
+
+File peta dan graf jalan berukuran besar sehingga tidak disertakan dalam Git. Untuk membuat paket dari direktori utama, gunakan Python 3.10+ dan koneksi internet. Di Linux atau macOS, pasang CLI `pmtiles` di `PATH` terlebih dahulu. Jika CLI tidak ditemukan, skrip akan mencoba mengunduh versi Windows.
+
+```powershell
+python scripts/build_region_packs.py --regions merapi semeru
+```
+
+Skrip mengambil peta dasar dari Protomaps dan jalan OpenStreetMap dari Overpass. Hasilnya berupa file `.pmtiles` dan `.graph.json` di `backend/data/packs/`. Compose memasang direktori ini dalam mode baca saja.
+
+Di aplikasi, buka **Paket**, pilih wilayah, lalu tekan **Unduh Paket Offline**. Setelah selesai, uji dengan memutus koneksi dan membuka kembali peta. Data yang tersimpan di perangkat tidak menerima pembaruan selama offline.
+
+## Pengembangan lokal
+
+Gunakan Rust dengan dukungan edisi 2024, Bun, dan Node.js 24. Siapkan `backend/.env` seperti pada langkah Docker. Untuk menjalankan server langsung di host, gunakan URL PostgreSQL dan Redis lokal dari [contoh konfigurasi](backend/.env.example).
+
+```powershell
+docker compose stop frontend backend
+docker compose up -d postgres redis
+cargo run --locked --manifest-path backend/Cargo.toml
+```
+
+Di terminal kedua, jalankan frontend dari direktori utama.
+
+```powershell
+Set-Location frontend
+bun install --frozen-lockfile
+bun run dev
+```
+
+Buka [localhost:5173](http://localhost:5173). Vite meneruskan permintaan API dan paket ke backend di port `8080`. Jalankan satu instance backend saja agar penjadwal tidak memakai kuota MAGMA dua kali.
+
+### Pengujian
+
+```powershell
+cargo test --locked --manifest-path backend/Cargo.toml --lib --test bff_integration
+Set-Location frontend
+bun run typecheck
+bun test
+bun run build
+```
+
+## Pemecahan masalah
+
+| Gejala | Yang perlu diperiksa |
+| --- | --- |
+| Backend gagal menyala atau MAGMA mengembalikan 401 | Periksa kedua kredensial di `backend/.env`. Setelah mengubahnya, jalankan `docker compose up -d --force-recreate backend`. |
+| Peta muncul tanpa rute | Periksa posisi awal, ketersediaan zona, dan koneksi ke layanan jalan. Titik di luar zona tidak memicu pencarian jalan keluar. |
+| Paket tidak bisa diunduh | Pastikan kedua file wilayah tersedia di `backend/data/packs/` dan dapat dibaca container. |
+| Data terlambat diperbarui | Cek `last_sync_at` di endpoint kesehatan dan jalankan `docker compose logs --tail 50 backend`. |
+
+Gunakan `docker compose down` untuk menghentikan seluruh layanan tanpa menghapus volume data.
+
+## Referensi proyek
+
+- [Frontend](frontend/) — React, TypeScript, MapLibre GL, IndexedDB, dan Web Worker untuk pencarian rute.
+- [Backend](backend/) — Rust, Axum, PostgreSQL, Redis, dan integrasi MAGMA.
+- [Daftar endpoint aktif](backend/src/routes/mod.rs) dan [spesifikasi OpenAPI lokal](http://localhost:8081/bff/v1/openapi.json).
+- [Sumber dan pengolahan data KRB](backend/src/hazard/krb_data/README.md) serta [skrip pembuatan paket](scripts/build_region_packs.py).
+
+Data vulkanik bersumber dari [MAGMA Indonesia](https://magma.esdm.go.id/) dan PVMBG. Data jalan © [kontributor OpenStreetMap](https://www.openstreetmap.org/copyright). Peta dasar offline menggunakan [Protomaps](https://protomaps.com/).

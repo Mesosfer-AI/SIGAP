@@ -15,9 +15,10 @@ export default defineConfig({
     VitePWA({
       registerType: "autoUpdate",
       includeAssets: [
-        "icons/sigap-icon.svg",
-        "icons/pwa-192x192.png",
-        "icons/pwa-512x512.png",
+        "icons/sigap-rute.svg",
+        "icons/sigap-rute-192.png",
+        "icons/sigap-rute-512.png",
+        "icons/sigap-rute-maskable.png",
       ],
       devOptions: {
         enabled: true,
@@ -37,25 +38,25 @@ export default defineConfig({
         theme_color: "#141413",
         icons: [
           {
-            src: "/icons/pwa-192x192.png",
+            src: "/icons/sigap-rute-192.png",
             sizes: "192x192",
             type: "image/png",
             purpose: "any",
           },
           {
-            src: "/icons/pwa-512x512.png",
+            src: "/icons/sigap-rute-512.png",
             sizes: "512x512",
             type: "image/png",
             purpose: "any",
           },
           {
-            src: "/icons/pwa-512x512.png",
+            src: "/icons/sigap-rute-maskable.png",
             sizes: "512x512",
             type: "image/png",
             purpose: "maskable",
           },
           {
-            src: "/icons/sigap-icon.svg",
+            src: "/icons/sigap-rute.svg",
             sizes: "any",
             type: "image/svg+xml",
             purpose: "any",

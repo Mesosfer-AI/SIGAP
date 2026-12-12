@@ -27,12 +27,7 @@ export function TopStatusBar({
       <div className="flex flex-wrap items-center justify-between gap-2.5 sm:gap-3">
         <div className="flex min-w-0 items-center gap-3">
           <div className="flex items-center gap-2">
-            <span
-              aria-hidden="true"
-              className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-[4px] border border-[var(--border-strong)] bg-[#141413] text-xs font-extrabold tracking-tight text-[#F5F3EE]"
-            >
-              SR
-            </span>
+            <img src="/icons/sigap-rute.svg" alt="" className="h-8 w-8 shrink-0" />
             <div className="leading-tight">
               <h1 className="text-sm sm:text-base font-extrabold tracking-tight text-[var(--ink-primary)]">
                 SIGAP-Rute
