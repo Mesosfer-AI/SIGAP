@@ -431,7 +431,7 @@ export function App() {
   }, [isOffline, refreshAllPackStatuses]);
 
   const loadRegionData = useCallback(
-    async (regionId: string, offlineNow: boolean) => {
+    async (regionId: string, offlineNow: boolean, prefetchRoadGraph = true) => {
       const seq = regionLoadSeqRef.current + 1;
       regionLoadSeqRef.current = seq;
       const isRegionChange = loadedRegionIdRef.current !== regionId;
@@ -441,7 +441,6 @@ export function App() {
 
       if (isRegionChange) {
         setSnapshotLoading(true);
-        setGraphLoading(true);
         setGraphReady(false);
       }
 
@@ -540,7 +539,9 @@ export function App() {
           // Keep local outbox reports active.
         });
 
-      const packTask = hasGraphReady && cachedKrbZones
+      const shouldFetchPack = prefetchRoadGraph && (!hasGraphReady || !cachedKrbZones);
+      setGraphLoading(shouldFetchPack);
+      const packTask = !shouldFetchPack
         ? Promise.resolve()
         : fetchRegionPack(regionId)
             .then(async (manifest) => {
@@ -582,8 +583,8 @@ export function App() {
   );
 
   useEffect(() => {
-    void loadRegionData(selectedRegionId, isOffline);
-  }, [selectedRegionId, isOffline]);
+    void loadRegionData(selectedRegionId, isOffline, !showLanding);
+  }, [selectedRegionId, isOffline, loadRegionData, showLanding]);
 
   useEffect(() => {
     if (isOffline) return;
