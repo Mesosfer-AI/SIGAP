@@ -66,10 +66,6 @@ export function TopStatusBar({
             )}
           </span>
 
-          <span className="hidden md:inline-flex items-center rounded-[4px] border border-[var(--border-strong)] bg-[var(--bg-surface)] px-2 py-1 font-telemetry text-[11px] font-bold text-[var(--ink-secondary)]">
-            {selectedVolcanoCode ? "Katalog" : "Snapshot"}: {formatTimestampId(snapshotUpdatedAt)}
-          </span>
-
           {onOpenLanding && (
             <button
               type="button"
