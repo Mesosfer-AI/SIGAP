@@ -38,6 +38,7 @@ export interface EvacuationMapProps {
   isOffline: boolean;
   navigationActive: boolean;
   followGps: boolean;
+  centerOnFirstLocation?: boolean;
   volcanoSummary: VolcanoSummary | null;
   userLocation: { lat: number; lng: number; label: string } | null;
   hazardCollection: GeoJsonFeatureCollection;
@@ -158,6 +159,7 @@ export function EvacuationMap({
   isOffline,
   navigationActive,
   followGps,
+  centerOnFirstLocation = false,
   volcanoSummary,
   userLocation,
   hazardCollection,
@@ -180,6 +182,7 @@ export function EvacuationMap({
   const mapRef = useRef<MapLibreMap | null>(null);
   const previousCameraRef = useRef<{ regionId: string; camera: JumpToOptions } | null>(null);
   const wasFollowingGpsRef = useRef(false);
+  const centeredOnFirstLocationRef = useRef(false);
   const styleReadyRef = useRef(false);
   const styleSignatureRef = useRef<string>("");
   const lastRegionIdRef = useRef<string>("");
@@ -726,6 +729,14 @@ export function EvacuationMap({
 
   const userLat = userLocation?.lat;
   const userLng = userLocation?.lng;
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !centerOnFirstLocation || centeredOnFirstLocationRef.current ||
+      userLat === undefined || userLng === undefined) return;
+    centeredOnFirstLocationRef.current = true;
+    map.easeTo({ center: [userLng, userLat], zoom: Math.max(12.6, map.getZoom()), duration: 350 });
+  }, [centerOnFirstLocation, userLat, userLng]);
+
   useEffect(() => {
     const map = mapRef.current;
     const wasFollowing = wasFollowingGpsRef.current;

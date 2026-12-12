@@ -148,6 +148,7 @@ export function App() {
   }, []);
   const pwaInstall = usePwaInstall();
   const [showLanding, setShowLanding] = useState<boolean>(readInitialLandingState);
+  const [centerMapOnDevice, setCenterMapOnDevice] = useState(true);
   const [activeScreen, setActiveScreen] = useState<ActiveScreen>("situation");
   const isNavigating = activeScreen === "navigate";
   const [mobileMapExpanded, setMobileMapExpanded] = useState(false);
@@ -971,6 +972,7 @@ export function App() {
   ]);
 
   const handleSelectRegion = (nextRegionId: string) => {
+    setCenterMapOnDevice(false);
     if (catalogVolcanoCode) {
       handleCancelManualLocation();
       setCatalogVolcanoCode(null);
@@ -996,6 +998,7 @@ export function App() {
   };
 
   const handleSelectCatalogVolcano = (code: string) => {
+    setCenterMapOnDevice(false);
     const region = regions.find((item) => item.volcano_code === code);
     if (region) {
       handleSelectRegion(region.region_id);
@@ -1533,6 +1536,8 @@ export function App() {
             isOffline={isOffline}
             navigationActive={isNavigating}
             followGps={isNavigating && Boolean(navigationFix)}
+            centerOnFirstLocation={centerMapOnDevice && activeScreen === "situation" &&
+              !manualLocationPicking && (userLocation?.source === "gps" || Boolean(approximateGpsPosition && !userLocation))}
             volcanoSummary={snapshot?.volcano_summary ?? null}
             userLocation={livePosition ?? approximateGpsPosition}
             hazardCollection={combinedHazardCollection}
