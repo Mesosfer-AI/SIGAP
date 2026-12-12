@@ -22,7 +22,7 @@ Pemeriksaan lokal 12 Desember 2026 dengan audit ulang dependensi backend pada 13
 
 - Backend Rust lulus 188 tes unit, 26 tes integrasi dan satu tes terpisah untuk graf bawaan saat folder paket kosong.
 - Frontend lulus 58 tes, pemeriksaan TypeScript dan build PWA. Python lulus 6 tes untuk posko.
-- Compose menerima konfigurasi dengan password dan menolak password kosong. Migrasi PostgreSQL serta Valkey belum diuji pada container produksi.
+- Konfigurasi Compose menggunakan PostgreSQL eksternal melalui `DATABASE_URL` di `backend/.env`. Konektivitas database produksi dan migrasi data perlu diuji saat deployment.
 
 ## Cara mengulang
 

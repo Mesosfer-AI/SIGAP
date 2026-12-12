@@ -41,16 +41,16 @@ Siapkan Git, Docker Compose v2.24 atau lebih baru dengan container Linux, serta 
 ```powershell
 git clone https://github.com/Mesosfer-AI/SIGAP.git
 Set-Location SIGAP
-if (!(Test-Path .env)) { Copy-Item .env.example .env }
 if (!(Test-Path backend/.env)) { Copy-Item backend/.env.example backend/.env }
 ```
 
-Isi `POSTGRES_PASSWORD` dalam `.env` di direktori utama dengan kata sandi acak yang aman untuk URL. Compose menolak nilai kosong. Pada database lama, ubah kata sandi role `sigap` lebih dahulu melalui sesi administrator PostgreSQL dengan `\password sigap`. Mengubah file konfigurasi saja tidak merotasi kata sandi di database. Jangan menghapus volume PostgreSQL.
+Gunakan PostgreSQL eksternal yang dapat dijangkau dari container backend. File `.env` di root bersifat opsional. Jika sebelumnya memakai PostgreSQL bawaan Compose, periksa database tujuan dan migrasikan data lama sebelum beralih. Mengubah URL tidak memindahkan isi volume `pg_data`. Pertahankan volume dan container lama sampai data terverifikasi.
 
 Jika sudah memiliki `backend/.env`, pertahankan file tersebut. Isi variabel berikut di dalamnya.
 
 | Variabel | Kegunaan |
 | --- | --- |
+| `DATABASE_URL` | URL koneksi PostgreSQL eksternal. Gunakan hostname yang dapat dijangkau dari Docker. |
 | `MAGMA_APP_ID` dan `MAGMA_SECRET_KEY` | Wajib untuk menjalankan backend dalam mode produksi. |
 | `REPORT_ADMIN_TOKEN` | Token privat untuk operator yang memverifikasi laporan dan pos. |
 
@@ -65,10 +65,10 @@ docker compose ps
 
 Buka **[SIGAP-Rute di localhost:8081](http://localhost:8081)**. Cek [status backend](http://localhost:8081/bff/v1/health) untuk melihat koneksi PostgreSQL dan Valkey, status autentikasi MAGMA, serta waktu sinkronisasi terakhir. Nama layanan Compose tetap `redis`. Valkey memakai volume cache baru. Hapus akses ke volume lama yang mungkin memuat token setelah migrasi diverifikasi. Pastikan hanya satu instalasi memakai kredensial kompetisi dan periksa waktu login terakhir sebelum migrasi karena tabel pembatas baru belum memiliki catatan login lama.
 
-Nginx melayani frontend dan meneruskan `/bff/` serta `/packs/` ke backend Rust. Compose mengatur koneksi database dan Redis ke layanan internal. Untuk mengganti port web, atur `FRONTEND_PORT` di `.env` pada direktori utama proyek.
+Nginx melayani frontend dan meneruskan `/bff/` serta `/packs/` ke backend Rust. Compose mengatur koneksi Valkey internal. Untuk mengganti port web, atur `FRONTEND_PORT` di `.env` pada direktori utama proyek.
 
 > [!NOTE]
-> Konfigurasi bawaan memakai port lokal dan kata sandi database pengembangan. Untuk server baru, atur `POSTGRES_PASSWORD` di `.env` sebelum volume PostgreSQL pertama kali dibuat. Gunakan HTTPS untuk akses GPS dan PWA dari perangkat lain.
+> Gunakan HTTPS untuk akses GPS dan PWA dari perangkat lain. Simpan URL database hanya di backend.
 
 ## Peta offline
 
@@ -90,11 +90,11 @@ Di aplikasi, buka **Paket**, pilih wilayah, lalu tekan **Unduh Paket Offline**. 
 
 ## Pengembangan lokal
 
-Gunakan Rust dengan dukungan edisi 2024, Bun, dan Node.js 24. Siapkan kedua file konfigurasi seperti pada langkah Docker. Untuk menjalankan server langsung di host, ganti `REPLACE_WITH_URL_SAFE_PASSWORD` dalam `DATABASE_URL` di `backend/.env` dengan nilai yang sama seperti `POSTGRES_PASSWORD`. Valkey menggunakan protokol Redis.
+Gunakan Rust dengan dukungan edisi 2024, Bun, dan Node.js 24. Siapkan `backend/.env` seperti pada langkah Docker. Pastikan PostgreSQL eksternal juga dapat diakses dari host. Valkey menggunakan protokol Redis.
 
 ```powershell
 docker compose stop frontend backend
-docker compose up -d postgres redis
+docker compose up -d redis
 cargo run --locked --manifest-path backend/Cargo.toml
 ```
 

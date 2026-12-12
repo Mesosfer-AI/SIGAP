@@ -18,7 +18,7 @@ Font video cocok secara SHA-256 dengan Plus Jakarta Sans Latin 800 dari @fontsou
 
 | Komponen | Versi atau edisi | Sumber dan lisensi |
 | --- | --- | --- |
-| PostgreSQL | 17-alpine | [PostgreSQL License](https://www.postgresql.org/about/licence/) |
+| PostgreSQL eksternal | Sesuai server yang digunakan | [PostgreSQL License](https://www.postgresql.org/about/licence/) |
 | Valkey | 8.1-alpine | [BSD-3-Clause](https://github.com/valkey-io/valkey/blob/8.1/COPYING) |
 | NGINX | stable-alpine | [BSD-2-Clause](https://nginx.org/LICENSE) |
 | Bun, Node.js, Rust | 1, 24, 1 | [Bun MIT](https://github.com/oven-sh/bun), [Node.js MIT dan komponen terkait](https://github.com/nodejs/node/blob/main/LICENSE), [Rust MIT atau Apache-2.0](https://www.rust-lang.org/policies/licenses) |
