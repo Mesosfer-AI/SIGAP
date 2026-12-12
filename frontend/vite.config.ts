@@ -87,6 +87,16 @@ export default defineConfig({
   worker: {
     format: "es",
   },
+  build: {
+    rolldownOptions: {
+      output: {
+        // Use a new URL so older installations refetch modules cached with the wrong MIME type.
+        assetFileNames: ({ names }) => names.some((name) => name.endsWith(".mjs"))
+          ? "assets/modules/[name]-[hash][extname]"
+          : "assets/[name]-[hash][extname]",
+      },
+    },
+  },
   server: {
     proxy: BFF_PROXY,
   },

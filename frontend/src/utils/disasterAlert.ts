@@ -116,7 +116,7 @@ export async function requestDisasterNotificationPermission(): Promise<
 }
 
 export function playOfflineAlertTone(severity: DisasterAlertSeverity): void {
-  if (typeof window === "undefined") {
+  if (typeof window === "undefined" || navigator.userActivation?.hasBeenActive === false) {
     return;
   }
   const AudioCtx =
@@ -151,7 +151,8 @@ export function playOfflineAlertTone(severity: DisasterAlertSeverity): void {
 }
 
 export function triggerOfflineVibration(severity: DisasterAlertSeverity): void {
-  if (typeof navigator === "undefined" || typeof navigator.vibrate !== "function") {
+  if (typeof navigator === "undefined" || typeof navigator.vibrate !== "function" ||
+    navigator.userActivation?.hasBeenActive === false) {
     return;
   }
   try {
