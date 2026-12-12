@@ -34,8 +34,8 @@ export default defineConfig({
           "Navigasi evakuasi dinamis offline-first berbasis data resmi MAGMA Indonesia (PVMBG).",
         start_url: "/",
         display: "standalone",
-        background_color: "#F5F3EE",
-        theme_color: "#141413",
+        background_color: "#FBF4EB",
+        theme_color: "#D9381E",
         icons: [
           {
             src: "/icons/sigap-rute-192.png",

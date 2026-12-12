@@ -2,7 +2,7 @@
 
 ## Design Read
 
-Reading this as: Offline-first emergency evacuation navigation PWA for Indonesian volcano-zone citizens, SAR field volunteers, and BPBD command operators, in a high-contrast civil-defense cartographic instrument language, dial ENERGY 2 / RHYTHM 2 / MOTION 1.
+Reading this as: Offline-first emergency evacuation navigation PWA for Indonesian volcano-zone citizens, SAR field volunteers, and BPBD command operators, in a **High-Contrast Emergency / Humanitarian Utility + Brutalist / Wireframe-style Card Borders** design language, dial ENERGY 2 / RHYTHM 2 / MOTION 1.
 
 Dial: ENERGY 2 / RHYTHM 2 / MOTION 1
 
@@ -22,52 +22,66 @@ SIGAP-Rute is engineered as a **civil-defense cartographic instrument**, not a c
 
 Active semantic palette is strictly limited to **3 PVMBG/VONA core semantic hues** (Crimson Danger, Forest Safe, Ochre Caution with yellow-ochre tonal warning variant) plus volcanic stone neutrals and one reserved keyboard focus ring. All primary CTAs, turn-by-turn cards, and status badges achieve WCAG AAA (`>= 7:1`) contrast in both themes.
 
-### Light Theme ("Field Paper", `[data-theme="light"]`)
+### Light Theme ("Warm Cream Utility", `[data-theme="light"]`)
 
 | Token | Hex | Role & Contrast Basis |
 | :--- | :--- | :--- |
-| `--bg-canvas` | `#F5F3EE` | Warm cartographic base reducing tropical daylight glare |
-| `--bg-surface` | `#FFFFFF` | Primary instrument panels, navigation cards, bottom sheet |
-| `--bg-elevated` | `#EBE7DF` | Recessed telemetry wells, legend trays, secondary controls |
-| `--ink-primary` | `#141413` | Primary copy and headings (16.9:1 on canvas, 18.6:1 on surface) |
-| `--ink-secondary` | `#47443E` | Metadata labels and timestamps (8.7:1 on canvas, 9.6:1 on surface) |
-| `--ink-inverse` | `#FFFFFF` | Text on solid semantic CTA buttons (>= 8.4:1 on danger/safe/caution) |
-| `--border-strong` | `#2D2C2A` | Instrument dividers, active framing, high-visibility control edges |
-| `--border-subtle` | `#CFCAC0` | Structural hairline rules inside tables and lists |
-| `--danger` | `#8B1818` | Tier 1 `HARD_BLOCK`, Level IV Awas, VONA RED (9.4:1 vs `#FFFFFF`, 7.5:1 vs `#FEE2E2`) |
+| `--bg-canvas` | `#FBF4EB` | Warm light-orange cream canvas |
+| `--bg-surface` | `#FFFBF6` | Warm cream-white cards and panels |
+| `--bg-elevated` | `#F4E7D8` | Soft peach-cream recessed telemetry wells and secondary controls |
+| `--ink-primary` | `#1C1512` | Primary copy and headings |
+| `--ink-secondary` | `#54453E` | Metadata labels and timestamps |
+| `--ink-inverse` | `#FFFFFF` | Text on solid semantic CTA buttons |
+| `--border-strong` | `#2C221E` | Brutalist wireframe card borders & active framing |
+| `--border-subtle` | `#DECAB4` | Structural hairline rules inside tables and lists |
+| `--primary` | `#D9381E` | Primary red-orange brand & accent hue |
+| `--primary-bg` | `#FFECE6` | Soft red-orange tint surface |
+| `--cta-primary` | `#D9381E` | Primary red-orange CTA fill paired with `--cta-ink` (`#FFFFFF`) |
+| `--danger` | `#C81E1E` | Tier 1 `HARD_BLOCK`, Level IV Awas, VONA RED |
 | `--danger-bg` | `#FEE2E2` | Soft crimson alert wash for critical banners and blocked-road callouts |
-| `--safe` | `#14532D` | Validated TES shelters, safe evacuation polyline, online sync (9.3:1 vs `#FFFFFF`, 8.4:1 vs `#DCFCE7`) |
+| `--safe` | `#15803D` | Validated TES shelters, safe evacuation polyline, online sync |
 | `--safe-bg` | `#DCFCE7` | Safe status banner surface and selected shelter highlight |
-| `--caution` | `#78350F` | Tier 2 `SOFT_PENALTY`, VONA ORANGE, offline outbox queue (9.6:1 vs `#FFFFFF`, 8.8:1 vs `#FEF3C7`) |
+| `--caution` | `#B45309` | Tier 2 `SOFT_PENALTY`, VONA ORANGE, offline outbox queue |
 | `--caution-bg` | `#FEF3C7` | Ashfall advisory banner and offline warning surface |
-| `--warn` | `#713F12` | Level II Waspada and VONA YELLOW tonal variant (8.9:1 vs `#FEF9C3`) |
-| `--warn-bg` | `#FEF9C3` | Moderate advisory callout fill |
-| `--focus-ring` | `#1D4ED8` | Reserved strictly for `:focus-visible` keyboard outlines (6.7:1 on canvas) |
+| `--warn` | `#92400E` | Level II Waspada and VONA YELLOW tonal variant |
+| `--warn-bg` | `#FEF08A` | Moderate advisory callout fill |
+| `--focus-ring` | `#1D4ED8` | Reserved strictly for `:focus-visible` keyboard outlines |
+| `--cta-danger` | `#C81E1E` | Emergency SOS / Evacuate solid action tile |
+| `--cta-info` | `#1E3A8A` | Deep navy solid action tile for Route Finder & Map |
+| `--cta-safe` | `#15803D` | Solid safe-route / download action fill |
+| `--cta-caution` | `#D97706` | Amber-orange solid action tile for Report Situation |
+| `--cta-neutral` | `#3F3F46` | Slate charcoal solid action tile for Official PVMBG Info |
+| `--cta-ink` | `#FFFFFF` | High-contrast white label on solid `--cta-*` tiles |
 
-### Dark Theme ("Ashfall Battery-Saver", `[data-theme="dark"]`)
+### Dark Theme ("Dark Gray Ashfall", `[data-theme="dark"]`)
 
 | Token | Hex | Role & Contrast Basis |
 | :--- | :--- | :--- |
-| `--bg-canvas` | `#0B0D10` | Deep obsidian canvas for low-glare night and ashfall readability |
-| `--bg-surface` | `#13161C` | Primary floating instrument panels and turn-by-turn banner |
-| `--bg-elevated` | `#1D222B` | Recessed metric wells and inactive tab backgrounds |
-| `--ink-primary` | `#F3F4F6` | Primary copy (17.7:1 on canvas, 15.9:1 on surface) |
-| `--ink-secondary` | `#A1AAB8` | Secondary metadata (8.4:1 on canvas, 7.6:1 on surface) |
-| `--ink-inverse` | `#0B0D10` | Text on bright semantic accent surfaces |
-| `--border-strong` | `#434C5C` | Crisp instrument borders in low-light field conditions |
-| `--border-subtle` | `#272D38` | Subtle internal card dividers |
+| `--bg-canvas` | `#18181B` | Dark gray canvas for low-glare night readability |
+| `--bg-surface` | `#222226` | Elevated dark gray instrument panels |
+| `--bg-elevated` | `#2D2D33` | Recessed dark gray metric wells and inactive tab backgrounds |
+| `--ink-primary` | `#F4F4F5` | Primary copy |
+| `--ink-secondary` | `#B4B4BC` | Secondary metadata |
+| `--ink-inverse` | `#18181B` | Text on bright semantic accent surfaces |
+| `--border-strong` | `#52525B` | Crisp wireframe borders in low-light field conditions |
+| `--border-subtle` | `#323238` | Subtle internal card dividers |
+| `--primary` | `#FF6B4A` | Luminous red-orange brand & accent hue on dark surfaces |
+| `--primary-bg` | `#331812` | Deep red-orange tint surface |
+| `--cta-primary` | `#E04826` | Solid red-orange CTA fill paired with `--cta-ink` (`#FFFFFF`) |
 | `--danger` | `#F87171` | Tier 1 `HARD_BLOCK` foreground and border accent |
-| `--danger-bg` | `#2B1115` | Deep crimson alert wash for critical panels |
-| `--safe` | `#4ADE80` | Validated TES shelters and primary route accent |
-| `--safe-bg` | `#0D291A` | Dark civil-defense green safe banner fill |
-| `--caution` | `#FBBF24` | Tier 2 `SOFT_PENALTY` and offline queue highlight |
-| `--caution-bg` | `#2E1F08` | Deep ochre wash for ashfall and offline warnings |
-| `--warn` | `#FACC15` | Level II Waspada and VONA YELLOW highlight |
-| `--warn-bg` | `#2B2408` | Dark yellow-ochre tonal advisory wash |
+| `--danger-bg` | `#2E1318` | Deep crimson alert wash for critical panels |
+| `--safe` | `#34D399` | Validated TES shelters and primary route accent |
+| `--safe-bg` | `#0F2922` | Dark civil-defense green safe banner fill |
+| `--caution` | `#F59E0B` | Tier 2 `SOFT_PENALTY` and offline queue highlight |
+| `--caution-bg` | `#2B200E` | Deep ochre wash for ashfall and offline warnings |
+| `--warn` | `#EAB308` | Level II Waspada and VONA YELLOW highlight |
+| `--warn-bg` | `#29220D` | Dark yellow-ochre tonal advisory wash |
 | `--focus-ring` | `#60A5FA` | High-visibility keyboard `:focus-visible` outline |
 | `--cta-danger` | `#B91C1C` | Solid emergency CTA fill paired with `--cta-ink` (`#FFFFFF`) |
+| `--cta-info` | `#1D4ED8` | Solid navy/blue route-finder CTA fill paired with `--cta-ink` (`#FFFFFF`) |
 | `--cta-safe` | `#15803D` | Solid safe-route / download CTA fill paired with `--cta-ink` (`#FFFFFF`) |
 | `--cta-caution` | `#B45309` | Solid caution report CTA fill paired with `--cta-ink` (`#FFFFFF`) |
+| `--cta-neutral` | `#3F3F46` | Solid slate info CTA fill paired with `--cta-ink` (`#FFFFFF`) |
 | `--cta-ink` | `#FFFFFF` | High-contrast white label on solid `--cta-*` buttons |
 
 ## Typography Rationale (R-06, R-31)

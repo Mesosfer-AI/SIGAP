@@ -86,7 +86,7 @@ export function SituationPanel({
 
   return (
     <section aria-label="Peta Situasi dan Pemeriksaan Lokasi" className="space-y-4 p-4">
-      <div className="rounded-[6px] border border-[var(--border-strong)] bg-[var(--bg-surface)] p-4">
+      <div className="rounded-[6px] border-2 border-[var(--border-strong)] bg-[var(--bg-surface)] p-4">
         <div className="flex items-start justify-between gap-2.5">
           <div className="flex items-center gap-2.5 min-w-0">
             <span
@@ -109,7 +109,7 @@ export function SituationPanel({
             <button
               type="button"
               onClick={onOpenOfflinePacks}
-              className="inline-flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-[4px] border border-[var(--safe)]/65 bg-[var(--safe-bg)] px-3 py-1.5 text-[11px] font-bold text-[var(--safe)]"
+              className="inline-flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-[4px] border-2 border-[var(--border-strong)] bg-[var(--cta-safe)] px-3 py-1.5 text-[11px] font-extrabold text-[var(--cta-ink)]"
             >
               <CheckCircleIcon size={13} />
               <span>{!packStatus.hasRegionRoadGraph
@@ -120,7 +120,7 @@ export function SituationPanel({
             <button
               type="button"
               onClick={onOpenOfflinePacks}
-              className="inline-flex min-h-[44px] shrink-0 items-center rounded-[4px] border border-[var(--caution)]/65 bg-[var(--caution-bg)] px-3 py-1.5 text-[11px] font-bold text-[var(--caution)]"
+              className="inline-flex min-h-[44px] shrink-0 items-center rounded-[4px] border-2 border-[var(--border-strong)] bg-[var(--cta-caution)] px-3 py-1.5 text-[11px] font-extrabold text-[var(--cta-ink)]"
             >
               Belum Unduh Paket
             </button>
@@ -155,20 +155,20 @@ export function SituationPanel({
         {volcano && (
           <div className="mt-3 flex flex-wrap items-center gap-2">
             <span
-              className={`rounded-[4px] border px-2 py-1 text-xs font-extrabold ${
+              className={`rounded-[4px] border-2 border-[var(--border-strong)] px-2.5 py-1 text-xs font-extrabold ${
                 isCriticalVolcano
-                  ? "border-[var(--danger)] bg-[var(--danger-bg)] text-[var(--danger)]"
-                  : "border-[var(--warn)] bg-[var(--warn-bg)] text-[var(--warn)]"
+                  ? "bg-[var(--cta-danger)] text-[var(--cta-ink)]"
+                  : "bg-[var(--cta-caution)] text-[var(--cta-ink)]"
               }`}
             >
               {volcano.status_label}
             </span>
             {volcano.vona_color && (
-              <span className="rounded-[4px] border border-[var(--caution)] bg-[var(--caution-bg)] px-2 py-1 font-telemetry text-xs font-extrabold text-[var(--caution)]">
+              <span className="rounded-[4px] border-2 border-[var(--border-strong)] bg-[var(--cta-caution)] px-2.5 py-1 font-telemetry text-xs font-extrabold text-[var(--cta-ink)]">
                 VONA {volcano.vona_color}
               </span>
             )}
-            <span className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 py-1 font-telemetry text-xs font-semibold text-[var(--ink-secondary)]">
+            <span className="rounded-[4px] border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-2.5 py-1 font-telemetry text-xs font-bold text-[var(--ink-primary)]">
               {activeHazardCount} zona aktif
             </span>
           </div>
@@ -180,7 +180,7 @@ export function SituationPanel({
         onClick={onStartEvacuation}
         disabled={graphLoading || Boolean(evacuationBlockedReason)}
         aria-describedby={evacuationBlockedReason ? "evacuation-blocked-reason" : undefined}
-        className="flex min-h-[56px] w-full items-center justify-center gap-2.5 rounded-[6px] border-2 border-[var(--border-strong)] bg-[var(--cta-danger)] px-4 py-3 text-base font-extrabold tracking-wide text-[var(--cta-ink)] shadow-sm transition-opacity hover:opacity-95 disabled:opacity-60"
+        className="flex min-h-[56px] w-full items-center justify-center gap-2.5 rounded-[6px] border-2 border-[var(--border-strong)] bg-[var(--cta-primary)] px-4 py-3 text-base font-extrabold tracking-wide text-[var(--cta-ink)] shadow-[0_2px_0_var(--border-strong)] transition-opacity hover:opacity-95 disabled:opacity-60"
       >
         <RouteSafeIcon size={22} />
         <span>
@@ -224,7 +224,7 @@ export function SituationPanel({
         </div>
       )}
 
-      <div className="rounded-[6px] border border-[var(--border-strong)] bg-[var(--bg-surface)] p-4 space-y-3.5">
+      <div className="rounded-[6px] border-2 border-[var(--border-strong)] bg-[var(--bg-surface)] p-4 space-y-3.5">
         <div className="flex items-start justify-between gap-2">
           <div>
             <h2 className="text-sm font-extrabold text-[var(--ink-primary)]">

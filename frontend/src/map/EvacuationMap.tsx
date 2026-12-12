@@ -944,15 +944,15 @@ export function EvacuationMap({
       )}
 
       {isReportPinMode && (
-        <div className="pointer-events-none absolute top-16 left-3 right-3 z-10 max-w-[calc(100%-1.5rem)] rounded-[4px] border-2 border-[var(--border-strong)] bg-[var(--caution-bg)] px-3 py-1.5 text-xs font-bold text-[var(--caution)] shadow-sm">
+        <div className="pointer-events-none absolute top-3 left-3 z-10 w-fit max-w-[calc(100%-12.5rem)] rounded-[4px] border-2 border-[var(--border-strong)] bg-[var(--caution-bg)] px-3 py-2 text-xs font-extrabold leading-snug text-[var(--caution)] shadow-sm">
           Klik titik di peta untuk memindahkan pin hambatan jalan (radius blokir 100 m)
         </div>
       )}
 
       {isOffline && !pmtilesUrl && !webglError && (
         <div
-          className={`pointer-events-none absolute left-3 right-3 z-10 max-w-[calc(100%-1.5rem)] rounded-[4px] border border-[var(--border-strong)] bg-[var(--bg-surface)] px-2.5 py-1 text-xs font-semibold text-[var(--ink-secondary)] shadow-sm ${
-            navigationActive ? "bottom-28" : isReportPinMode ? "top-28" : "top-16"
+          className={`pointer-events-none absolute left-3 z-10 w-fit max-w-[calc(100%-1.5rem)] rounded-[4px] border border-[var(--border-strong)] bg-[var(--bg-surface)] px-2.5 py-1 text-xs font-semibold text-[var(--ink-secondary)] shadow-sm ${
+            navigationActive ? "bottom-28" : isReportPinMode ? "top-16" : "top-3 max-w-[calc(100%-12.5rem)]"
           }`}
         >
           {overviewOnly ? "Peta dasar wilayah ini memerlukan internet."
@@ -971,7 +971,7 @@ export function EvacuationMap({
           <button
             type="button"
             onClick={handlePickMapCenter}
-            className="absolute bottom-9 left-1/2 z-10 min-h-[44px] -translate-x-1/2 whitespace-nowrap rounded-[4px] border border-[var(--border-strong)] bg-[var(--bg-surface)] px-3 text-xs font-bold text-[var(--ink-primary)] shadow-sm hover:bg-[var(--bg-elevated)]"
+            className="absolute bottom-9 left-1/2 z-10 min-h-[44px] -translate-x-1/2 whitespace-nowrap rounded-[4px] border-2 border-[var(--border-strong)] bg-[var(--cta-primary)] px-3.5 text-xs font-extrabold text-[var(--cta-ink)] shadow-[0_2px_0_var(--border-strong)]"
           >
             Pilih Tengah Peta
           </button>
@@ -985,7 +985,7 @@ export function EvacuationMap({
             onClick={handleRecenterUser}
             disabled={!userLocation}
             aria-label="Pusatkan peta ke posisi Anda"
-            className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-[4px] border border-[var(--border-strong)] bg-[var(--bg-surface)] px-2.5 text-[var(--ink-primary)] shadow-sm hover:bg-[var(--bg-elevated)] disabled:opacity-60"
+            className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-[4px] border-2 border-[var(--border-strong)] bg-[var(--bg-surface)] px-2.5 text-[var(--ink-primary)] shadow-[0_2px_0_var(--border-strong)] disabled:opacity-60"
           >
             <GpsTargetIcon size={18} />
           </button>
@@ -995,7 +995,7 @@ export function EvacuationMap({
             onClick={() => setLayerMenuOpen((prev) => !prev)}
             aria-expanded={layerMenuOpen}
             aria-controls="map-layers-popover"
-            className="inline-flex min-h-[44px] items-center gap-2 rounded-[4px] border border-[var(--border-strong)] bg-[var(--bg-surface)] px-3 text-xs font-bold text-[var(--ink-primary)] shadow-sm hover:bg-[var(--bg-elevated)]"
+            className="inline-flex min-h-[44px] items-center gap-2 rounded-[4px] border-2 border-[var(--border-strong)] bg-[var(--bg-surface)] px-3.5 text-xs font-extrabold text-[var(--ink-primary)] shadow-[0_2px_0_var(--border-strong)]"
           >
             <LayersIcon size={16} />
             <span className={navigationActive ? "sr-only sm:not-sr-only" : undefined}>Layer Peta</span>
@@ -1006,7 +1006,7 @@ export function EvacuationMap({
           <section
             id="map-layers-popover"
             aria-label="Pengaturan Layer dan Legenda Peta"
-            className="w-72 max-w-[calc(100vw-24px)] rounded-[6px] border-2 border-[var(--border-strong)] bg-[var(--bg-surface)] p-3 shadow-lg"
+            className="w-72 max-w-[calc(100vw-24px)] rounded-[6px] border-2 border-[var(--border-strong)] bg-[var(--bg-elevated)] p-3 shadow-lg"
           >
             <div className="mb-2 flex items-center justify-between border-b border-[var(--border-subtle)] pb-2">
               <span className="text-xs font-extrabold uppercase tracking-wide text-[var(--ink-primary)]">

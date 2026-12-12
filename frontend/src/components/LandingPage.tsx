@@ -68,19 +68,26 @@ export function LandingPage({
             <span
               role="status"
               aria-live="polite"
-              className={`inline-flex min-h-[36px] items-center gap-1.5 rounded-[4px] border px-2.5 py-1 text-[11px] font-extrabold tracking-wide ${
+              title={isOffline ? "OFFLINE · IndexedDB" : "ONLINE"}
+              className={`group inline-flex min-h-[36px] items-center rounded-[4px] border px-2.5 py-1 text-[11px] tracking-wide ${
                 isOffline
-                  ? "border-[var(--caution)] bg-[var(--caution-bg)] text-[var(--caution)]"
-                  : "border-[var(--safe)] bg-[var(--safe-bg)] text-[var(--safe)]"
+                  ? "gap-1.5 border-[var(--caution)]/65 bg-[var(--caution-bg)] font-extrabold text-[var(--caution)]"
+                  : "border-[var(--border-subtle)] bg-[var(--bg-elevated)] font-bold text-[var(--ink-secondary)]"
               }`}
             >
               <span
                 aria-hidden="true"
-                className={`h-2 w-2 rounded-full ${
+                className={`h-2.5 w-2.5 shrink-0 rounded-full ${
                   isOffline ? "bg-[var(--caution)]" : "bg-[var(--safe)]"
                 }`}
               />
-              {isOffline ? "OFFLINE · IndexedDB" : "ONLINE"}
+              {isOffline ? (
+                <span>OFFLINE · IndexedDB</span>
+              ) : (
+                <span className="max-w-0 overflow-hidden whitespace-nowrap opacity-0 transition-all duration-150 group-hover:ml-1.5 group-hover:max-w-[64px] group-hover:opacity-100">
+                  ONLINE
+                </span>
+              )}
             </span>
 
             <button
@@ -105,7 +112,7 @@ export function LandingPage({
             <button
               type="button"
               onClick={() => onEnterApp("situation")}
-              className="inline-flex min-h-[44px] items-center gap-2 rounded-[4px] border border-[var(--cta-safe)] bg-[var(--cta-safe)] px-4 py-2 text-xs sm:text-sm font-extrabold text-[var(--cta-ink)] transition-colors duration-150"
+              className="inline-flex min-h-[44px] items-center gap-2 rounded-[4px] border border-[var(--cta-primary)] bg-[var(--cta-primary)] px-4 py-2 text-xs sm:text-sm font-extrabold text-[var(--cta-ink)] transition-colors duration-150"
             >
               <RouteSafeIcon size={18} />
               <span>Buka Peta</span>
@@ -132,7 +139,7 @@ export function LandingPage({
         >
           <div className="space-y-6 lg:col-span-7">
             <div className="inline-flex items-center gap-2 rounded-[4px] border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-3 py-1.5 text-[11px] font-extrabold tracking-wider text-[var(--ink-primary)]">
-              <VolcanoIcon size={16} />
+              <VolcanoIcon size={16} className="text-[var(--primary)]" />
               <span>SISTEM NAVIGASI EVAKUASI OFFLINE-FIRST · PVMBG</span>
             </div>
 
@@ -176,7 +183,7 @@ export function LandingPage({
               <button
                 type="button"
                 onClick={() => onEnterApp("situation")}
-                className="inline-flex min-h-[56px] sm:min-w-[216px] items-center justify-center gap-2.5 rounded-[4px] border-2 border-[var(--cta-safe)] bg-[var(--cta-safe)] px-6 py-3 text-sm sm:text-base font-extrabold text-[var(--cta-ink)] transition-colors duration-150"
+                className="inline-flex min-h-[56px] sm:min-w-[216px] items-center justify-center gap-2.5 rounded-[4px] border-2 border-[var(--cta-primary)] bg-[var(--cta-primary)] px-6 py-3 text-sm sm:text-base font-extrabold text-[var(--cta-ink)] transition-colors duration-150"
               >
                 <RouteSafeIcon size={20} />
                 <span>Buka Peta Evakuasi</span>

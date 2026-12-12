@@ -1756,7 +1756,7 @@ export function App() {
 
           <nav
             aria-label="Navigasi Utama"
-            className="order-2 shrink-0 grid grid-cols-4 border-t-2 border-[var(--border-strong)] bg-[var(--bg-surface)] lg:order-1 lg:border-t-0 lg:border-b-2"
+            className="order-2 shrink-0 grid grid-cols-4 divide-x divide-[var(--border-subtle)] border-t-2 border-[var(--border-strong)] bg-[var(--bg-elevated)] lg:order-1 lg:border-t-0 lg:border-b-2"
           >
             {navItems.map((item) => (
               <button
@@ -1771,10 +1771,10 @@ export function App() {
                   }
                 }}
                 aria-current={item.activeMatch ? "page" : undefined}
-                className={`flex min-h-[52px] flex-col items-center justify-center gap-1.5 px-2 py-2 text-[11px] font-extrabold transition-colors ${
+                className={`flex min-h-[48px] flex-row items-center justify-center gap-1.5 px-2 py-2 text-xs font-extrabold transition-colors ${
                   item.activeMatch
-                    ? "bg-[var(--ink-primary)] text-[var(--bg-surface)]"
-                    : "text-[var(--ink-secondary)] hover:bg-[var(--bg-elevated)] hover:text-[var(--ink-primary)]"
+                    ? "bg-[var(--cta-primary)] text-[var(--cta-ink)]"
+                    : "text-[var(--ink-primary)] hover:bg-[var(--bg-surface)]"
                 }`}
               >
                 {item.icon}
