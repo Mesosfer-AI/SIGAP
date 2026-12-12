@@ -6,7 +6,7 @@ export interface MapCoordinate {
   lng: number;
 }
 
-const MAX_GPS_ACCURACY_M = 60;
+export const MAX_GPS_ACCURACY_M = 60;
 export const GPS_ROUTE_MAX_AGE_MS = 2 * 60 * 1000;
 export const MAX_START_SNAP_DISTANCE_M = 100;
 

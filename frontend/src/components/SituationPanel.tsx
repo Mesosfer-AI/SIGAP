@@ -29,6 +29,7 @@ export interface SituationPanelProps {
   locationError: string | null;
   gpsError: string | null;
   gpsSearching: boolean;
+  approximateGpsLabel?: string;
   evacuationBlockedReason: string | null;
   evacuationSites?: ReactNode;
   manualLocationPicking: boolean;
@@ -62,6 +63,7 @@ export function SituationPanel({
   locationError,
   gpsError,
   gpsSearching,
+  approximateGpsLabel,
   evacuationBlockedReason,
   evacuationSites,
   manualLocationPicking,
@@ -238,6 +240,11 @@ export function SituationPanel({
                 </>
               ) : "Lokasi belum ditentukan."}
             </p>
+            {approximateGpsLabel && (
+              <p className="mt-1 text-xs text-[var(--ink-secondary)]">
+                {approximateGpsLabel}. Rute memerlukan lokasi yang lebih akurat.
+              </p>
+            )}
           </div>
         </div>
 
@@ -245,11 +252,10 @@ export function SituationPanel({
           <button
             type="button"
             onClick={onUseGps}
-            disabled={gpsSearching}
             className="inline-flex min-h-[44px] items-center gap-2 rounded-[4px] border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-3.5 text-xs font-bold text-[var(--ink-primary)] hover:bg-[var(--bg-canvas)] disabled:opacity-60"
           >
             <GpsTargetIcon size={15} />
-            <span>Gunakan GPS</span>
+            <span>{gpsSearching ? "Ulangi Pencarian GPS" : "Gunakan GPS"}</span>
           </button>
           {!manualLocationPicking && (
             <button

@@ -85,6 +85,7 @@ import { findContainingHazardIds, haversineDistanceM, parseActiveHazards } from 
 import {
   gpsErrorMessage,
   GPS_ROUTE_MAX_AGE_MS,
+  MAX_GPS_ACCURACY_M,
   isRoutableSnapDistance,
   isUsableGpsFix,
   MAX_START_SNAP_DISTANCE_M,
@@ -254,7 +255,18 @@ export function App() {
   const [locationError, setLocationError] = useState<string | null>(null);
   const locationCheckIdRef = useRef(0);
   const [gpsError, setGpsError] = useState<string | null>(null);
-  const [gpsSearching, setGpsSearching] = useState(true);
+  const [gpsSearching, setGpsSearching] = useState(false);
+  const [approximateGpsPosition, setApproximateGpsPosition] = useState<
+    (MapCoordinate & { label: string; accuracy: number; acquiredAt: number }) | null
+  >(null);
+  useEffect(() => {
+    if (!approximateGpsPosition) return;
+    const timeout = window.setTimeout(
+      () => setApproximateGpsPosition(null),
+      Math.max(0, approximateGpsPosition.acquiredAt + GPS_ROUTE_MAX_AGE_MS - Date.now()),
+    );
+    return () => window.clearTimeout(timeout);
+  }, [approximateGpsPosition]);
   const catalogExit = useCatalogExit(
     showLanding ? undefined : catalogVolcano,
     volcanoCatalog.hazards,
@@ -262,6 +274,7 @@ export function App() {
     isOffline,
   );
   const cancelGpsRequestRef = useRef<(() => void) | null>(null);
+  const attemptedGpsRef = useRef(false);
   const [navigationFix, setNavigationFix] = useState<LiveNavigationFix | null>(null);
   const navigationFixRef = useRef<LiveNavigationFix | null>(null);
   const [gpsRerouteRequest, setGpsRerouteRequest] = useState(0);
@@ -995,9 +1008,11 @@ export function App() {
   };
 
   const handleUseGps = useCallback(() => {
+    attemptedGpsRef.current = true;
     cancelGpsRequestRef.current?.();
     setGpsError(null);
     setGpsSearching(true);
+    setApproximateGpsPosition(null);
     setUserLocation((previous) => previous?.source === "gps" ? null : previous);
     if (!window.isSecureContext) {
       setGpsSearching(false);
@@ -1034,10 +1049,23 @@ export function App() {
       (position) => {
         if (!active) return;
         if (!isUsableGpsFix(position.coords)) {
-          receivedInaccurateFix = true;
+          const { latitude, longitude, accuracy } = position.coords;
+          if (Number.isFinite(latitude) && Math.abs(latitude) <= 90 &&
+            Number.isFinite(longitude) && Math.abs(longitude) <= 180 &&
+            Number.isFinite(accuracy) && accuracy > MAX_GPS_ACCURACY_M &&
+            Date.now() - position.timestamp < GPS_ROUTE_MAX_AGE_MS) {
+            receivedInaccurateFix = true;
+            setApproximateGpsPosition((previous) => previous && previous.accuracy <= accuracy
+              ? previous
+              : {
+                  lat: latitude, lng: longitude, accuracy, acquiredAt: position.timestamp,
+                  label: `Perkiraan GPS (±${Math.ceil(accuracy)} m)`,
+                });
+          }
           return;
         }
         finish();
+        setApproximateGpsPosition(null);
         setUserLocation({
           lat: position.coords.latitude,
           lng: position.coords.longitude,
@@ -1051,6 +1079,7 @@ export function App() {
         lastErrorCode = error.code;
         if (error.code === 1) {
           finish();
+          setApproximateGpsPosition(null);
           setGpsError(gpsErrorMessage(error.code));
         }
       },
@@ -1060,16 +1089,20 @@ export function App() {
   }, []);
 
   useEffect(() => {
-    const timer = window.setTimeout(handleUseGps, 0);
-    return () => {
-      window.clearTimeout(timer);
-      cancelGpsRequestRef.current?.();
-    };
-  }, [handleUseGps]);
+    if (showLanding || activeScreen !== "situation" || attemptedGpsRef.current) return;
+    const timer = window.setTimeout(() => {
+      if (!attemptedGpsRef.current) handleUseGps();
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [showLanding, activeScreen, handleUseGps]);
+
+  useEffect(() => () => cancelGpsRequestRef.current?.(), []);
 
   const handleBeginManualLocation = () => {
+    attemptedGpsRef.current = true;
     cancelGpsRequestRef.current?.();
     setGpsSearching(false);
+    setApproximateGpsPosition(null);
     setManualLocationPin(null);
     setManualLocationPicking(true);
   };
@@ -1475,7 +1508,7 @@ export function App() {
               navigationActive={false}
               followGps={false}
               volcanoSummary={null}
-              userLocation={userLocation}
+              userLocation={userLocation ?? approximateGpsPosition}
               hazardCollection={catalogKrb ?? EMPTY_HAZARD_COLLECTION}
               overviewRecommendationZones={catalogRecommendations}
               poskoClosedLines={EMPTY_HAZARD_COLLECTION}
@@ -1501,7 +1534,7 @@ export function App() {
             navigationActive={isNavigating}
             followGps={isNavigating && Boolean(navigationFix)}
             volcanoSummary={snapshot?.volcano_summary ?? null}
-            userLocation={livePosition}
+            userLocation={livePosition ?? approximateGpsPosition}
             hazardCollection={combinedHazardCollection}
             poskoClosedLines={poskoClosedLines}
             volunteerHazards={volunteerHazardCollection}
@@ -1557,6 +1590,9 @@ export function App() {
                   ? manualLocationPin ? formatCoords(manualLocationPin.lat, manualLocationPin.lng) : "Ketuk titik awal di peta."
                   : gpsSearching ? "Mencari lokasi perangkat…" : catalogExit.message}</p>
                 {!manualLocationPicking && gpsError && <p className="text-xs">{gpsError}</p>}
+                {approximateGpsPosition && !userLocation && (
+                  <p className="text-xs">{approximateGpsPosition.label}. Rute memerlukan lokasi yang lebih akurat.</p>
+                )}
                 {catalogExit.route && (
                   <>
                     <p className="font-bold">{formatDistance(catalogExit.route.distanceM)} menuju titik keluar</p>
@@ -1576,7 +1612,9 @@ export function App() {
                     <button type="button" disabled={!manualLocationPin} onClick={handleConfirmManualLocation}>Konfirmasi Titik</button>
                     <button type="button" onClick={handleCancelManualLocation}>Batal</button>
                   </> : <>
-                    <button type="button" disabled={gpsSearching} onClick={handleUseGps}>Gunakan GPS</button>
+                    <button type="button" onClick={handleUseGps}>
+                      {gpsSearching ? "Ulangi Pencarian GPS" : "Gunakan GPS"}
+                    </button>
                     <button type="button" onClick={handleBeginManualLocation}>Pilih Titik di Peta</button>
                     {catalogExit.canRetry && (
                       <button type="button" onClick={catalogExit.retry}>Cari ulang</button>
@@ -1604,6 +1642,7 @@ export function App() {
                 locationError={locationError}
                 gpsError={gpsError}
                 gpsSearching={gpsSearching}
+                approximateGpsLabel={!userLocation ? approximateGpsPosition?.label : undefined}
                 evacuationBlockedReason={evacuationBlockedReason}
                 evacuationSites={
                   <EvacuationSitesPanel
