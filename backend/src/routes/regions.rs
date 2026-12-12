@@ -439,6 +439,33 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "requires SIGAP_BUNDLED_GRAPH_DIR with unpacked Docker assets"]
+    fn bundled_graphs_support_empty_mount_and_respect_overrides() {
+        let dir = std::env::temp_dir().join(format!("sigap-empty-{}", Uuid::new_v4()));
+        std::fs::create_dir(&dir).unwrap();
+        for id in ["merapi", "semeru"] {
+            let region = supported_regions_in_dir(&dir)
+                .into_iter()
+                .find(|r| r.region_id == id)
+                .unwrap();
+            assert!(region.graph_bytes > 0);
+            assert_eq!(region.pmtiles_bytes, 0);
+            assert_eq!(
+                build_pack_response(id, &dir).unwrap().status(),
+                StatusCode::OK
+            );
+            let path = dir.join(format!("{id}.graph.json"));
+            std::fs::write(&path, b"{}").unwrap();
+            assert_eq!(
+                build_pack_response(id, &dir).unwrap_err().status_code(),
+                StatusCode::SERVICE_UNAVAILABLE
+            );
+            std::fs::remove_file(path).unwrap();
+        }
+        std::fs::remove_dir(dir).unwrap();
+    }
+
+    #[test]
     fn missing_graph_returns_service_unavailable() {
         let missing_dir = std::env::temp_dir().join(format!("sigap-missing-{}", Uuid::new_v4()));
         let error = build_pack_response("Merapi", &missing_dir).expect_err("missing graph");

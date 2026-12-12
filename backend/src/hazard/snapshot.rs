@@ -118,7 +118,7 @@ pub fn supported_regions_in_dir(pack_dir: &Path) -> Vec<RegionDefinition> {
         {
             region.pmtiles_bytes = meta.len();
         }
-        let graph_path = pack_dir.join(format!("{}.graph.json", region.region_id));
+        let graph_path = road_graph_path(pack_dir, &region.region_id);
         if let Ok(meta) = std::fs::metadata(&graph_path)
             && meta.is_file()
         {
@@ -1786,9 +1786,22 @@ fn disk_graph_cache() -> &'static DiskGraphCache {
     CACHE.get_or_init(|| RwLock::new(HashMap::new()))
 }
 
+fn road_graph_path(pack_dir: &Path, id: &str) -> PathBuf {
+    let file = format!("{id}.graph.json");
+    let primary = pack_dir.join(&file);
+    // Never mask an unreadable or malformed operator-supplied graph.
+    if matches!(id, "merapi" | "semeru")
+        && matches!(primary.symlink_metadata(), Err(e) if e.kind() == std::io::ErrorKind::NotFound)
+        && let Some(dir) = std::env::var_os("SIGAP_BUNDLED_GRAPH_DIR").filter(|s| !s.is_empty())
+    {
+        return PathBuf::from(dir).join(file);
+    }
+    primary
+}
+
 fn load_disk_road_graph(normalized_region: &str, pack_dir: &Path) -> Option<Arc<Value>> {
     let region = find_region_in_dir(normalized_region, pack_dir)?;
-    let graph_path = pack_dir.join(format!("{}.graph.json", region.region_id));
+    let graph_path = road_graph_path(pack_dir, &region.region_id);
     let meta = std::fs::metadata(&graph_path).ok()?;
     if !meta.is_file() {
         return None;

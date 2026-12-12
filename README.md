@@ -47,7 +47,7 @@ Jika sudah memiliki `backend/.env`, pertahankan file tersebut. Isi variabel beri
 
 Simpan rahasia hanya di backend. Variabel `VITE_*` dapat dibaca pengguna dari hasil build frontend.
 
-Siapkan [folder paket di host Docker](#peta-offline) sebelum menjalankan Compose. Bila paket disimpan di luar direktori proyek, atur `SIGAP_PACK_DIR` di `.env` utama ke path folder tersebut pada host Docker. Pada instalasi yang hanya membutuhkan tampilan peta online, buat folder kosong secara eksplisit. Pencarian rute Merapi dan Semeru memerlukan graf wilayahnya.
+Image backend menyertakan graf jalan Merapi dan Semeru. Compose memasang folder `backend/data/packs` untuk [peta offline](#peta-offline) dan pembaruan graf. Jika memakai `SIGAP_PACK_DIR` di `.env` utama, pastikan direktori tersebut ada di host Docker.
 
 ```powershell
 docker compose up -d --build --wait
@@ -63,7 +63,11 @@ Nginx melayani frontend dan meneruskan `/bff/` serta `/packs/` ke backend Rust. 
 
 ## Peta offline
 
-File peta dan graf jalan berukuran besar sehingga tidak disertakan dalam Git. Untuk membuat paket dari direktori utama, gunakan Python 3.10+ dan koneksi internet. Di Linux atau macOS, pasang CLI `pmtiles` di `PATH` terlebih dahulu. Jika CLI tidak ditemukan, skrip akan mencoba mengunduh versi Windows.
+Graf bawaan di `backend/bundled-graphs` berasal dari © [kontributor OpenStreetMap](https://www.openstreetmap.org/copyright) melalui Overpass dan tersedia dengan lisensi [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/). Versi data 2026.12.1 tidak mencerminkan kondisi jalan secara langsung. Docker mengekstrak graf ke `/app/bundled-graphs` di luar mount. Backend mengutamakan file `.graph.json` di mount dan hanya memakai cadangan bila file tidak ada. Graf yang rusak tetap menghasilkan 503.
+
+Setelah memperbarui kode, jalankan `docker compose up -d --build backend`. Periksa `/bff/v1/regions` untuk memastikan `graph_bytes` positif dan `/bff/v1/regions/merapi/pack` serta `/bff/v1/regions/semeru/pack` mengembalikan 200. Nilai `pmtiles_bytes` bisa tetap nol sampai peta dasar dipasang.
+
+Untuk membuat paket lengkap dari direktori utama, gunakan Python 3.10+ dan koneksi internet. Di Linux atau macOS, pasang CLI `pmtiles` di `PATH` terlebih dahulu. Jika CLI tidak ditemukan, skrip akan mencoba mengunduh versi Windows.
 
 ```powershell
 python scripts/build_region_packs.py --regions merapi semeru

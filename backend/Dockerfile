@@ -15,6 +15,11 @@ RUN touch src/main.rs \
     && if [ -f src/lib.rs ]; then touch src/lib.rs; fi \
     && cargo build --locked --release --bin backend
 
+FROM debian:bookworm-slim AS graphs
+WORKDIR /graphs
+COPY bundled-graphs/*.graph.json.gz ./
+RUN gzip -d merapi.graph.json.gz semeru.graph.json.gz
+
 FROM debian:bookworm-slim AS runtime
 
 RUN apt-get update \
@@ -28,6 +33,8 @@ RUN apt-get update \
 WORKDIR /app
 
 COPY --from=builder /app/target/release/backend /usr/local/bin/sigap-rute-bff
+COPY --from=graphs /graphs/ /app/bundled-graphs/
+ENV SIGAP_BUNDLED_GRAPH_DIR=/app/bundled-graphs
 
 USER sigap
 
