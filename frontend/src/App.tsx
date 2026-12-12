@@ -261,7 +261,7 @@ export function App() {
     manualLocationPicking || gpsSearching ? null : userLocation,
     isOffline,
   );
-  const gpsRequestIdRef = useRef(0);
+  const cancelGpsRequestRef = useRef<(() => void) | null>(null);
   const [navigationFix, setNavigationFix] = useState<LiveNavigationFix | null>(null);
   const navigationFixRef = useRef<LiveNavigationFix | null>(null);
   const [gpsRerouteRequest, setGpsRerouteRequest] = useState(0);
@@ -995,23 +995,49 @@ export function App() {
   };
 
   const handleUseGps = useCallback(() => {
-    const requestId = ++gpsRequestIdRef.current;
+    cancelGpsRequestRef.current?.();
     setGpsError(null);
     setGpsSearching(true);
     setUserLocation((previous) => previous?.source === "gps" ? null : previous);
+    if (!window.isSecureContext) {
+      setGpsSearching(false);
+      setGpsError("Lokasi GPS memerlukan HTTPS. Buka situs melalui HTTPS atau pilih titik di peta.");
+      return;
+    }
     if (typeof navigator === "undefined" || !navigator.geolocation) {
       setGpsSearching(false);
       setGpsError("GPS tidak tersedia di browser ini. Pilih titik di peta.");
       return;
     }
-    navigator.geolocation.getCurrentPosition(
+    const geolocation = navigator.geolocation;
+    let active = true;
+    let receivedInaccurateFix = false;
+    let lastErrorCode = 3;
+    const cancel = () => {
+      active = false;
+      window.clearTimeout(timer);
+      geolocation.clearWatch(watchId);
+      cancelGpsRequestRef.current = null;
+    };
+    const finish = () => {
+      cancel();
+      setGpsSearching(false);
+    };
+    const timer = window.setTimeout(() => {
+      if (!active) return;
+      finish();
+      setGpsError(receivedInaccurateFix
+        ? "Lokasi perangkat belum cukup akurat. Aktifkan lokasi presisi lalu coba lagi, atau pilih titik di peta."
+        : gpsErrorMessage(lastErrorCode));
+    }, 25_000);
+    const watchId = geolocation.watchPosition(
       (position) => {
-        if (gpsRequestIdRef.current !== requestId) return;
-        setGpsSearching(false);
+        if (!active) return;
         if (!isUsableGpsFix(position.coords)) {
-          setGpsError("Lokasi GPS kurang akurat. Coba GPS lagi atau pilih titik di peta.");
+          receivedInaccurateFix = true;
           return;
         }
+        finish();
         setUserLocation({
           lat: position.coords.latitude,
           lng: position.coords.longitude,
@@ -1021,24 +1047,28 @@ export function App() {
         });
       },
       (error) => {
-        if (gpsRequestIdRef.current !== requestId) return;
-        setGpsSearching(false);
-        setGpsError(gpsErrorMessage(error.code));
+        if (!active) return;
+        lastErrorCode = error.code;
+        if (error.code === 1) {
+          finish();
+          setGpsError(gpsErrorMessage(error.code));
+        }
       },
-      { enableHighAccuracy: true, maximumAge: 0, timeout: 10_000 },
+      { enableHighAccuracy: true, maximumAge: 0, timeout: 25_000 },
     );
+    cancelGpsRequestRef.current = cancel;
   }, []);
 
   useEffect(() => {
     const timer = window.setTimeout(handleUseGps, 0);
     return () => {
       window.clearTimeout(timer);
-      gpsRequestIdRef.current += 1;
+      cancelGpsRequestRef.current?.();
     };
   }, [handleUseGps]);
 
   const handleBeginManualLocation = () => {
-    gpsRequestIdRef.current += 1;
+    cancelGpsRequestRef.current?.();
     setGpsSearching(false);
     setManualLocationPin(null);
     setManualLocationPicking(true);
