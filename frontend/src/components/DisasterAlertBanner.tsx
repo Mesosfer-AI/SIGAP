@@ -49,7 +49,7 @@ export function DisasterAlertBanner({
             className="inline-flex min-h-[44px] items-center gap-2 rounded-[4px] border-2 border-[var(--border-strong)] bg-[var(--cta-danger)] px-3.5 text-xs font-extrabold text-[var(--cta-ink)]"
           >
             <RouteSafeIcon size={16} />
-            <span>Evakuasi Sekarang</span>
+            <span>Lihat rute keluar zona</span>
           </button>
           <button
             type="button"

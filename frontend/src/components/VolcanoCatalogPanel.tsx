@@ -10,10 +10,10 @@ export interface VolcanoCatalogPanelProps {
   error: string | null;
   isOffline: boolean;
   onRefresh: () => void;
-  onOpenPack: (regionId: string) => void;
+  onOpenVolcano: (code: string) => void;
 }
 
-export function VolcanoCatalogPanel({ catalog, loading, error, isOffline, onRefresh, onOpenPack }: VolcanoCatalogPanelProps) {
+export function VolcanoCatalogPanel({ catalog, loading, error, isOffline, onRefresh, onOpenVolcano }: VolcanoCatalogPanelProps) {
   const [search, setSearch] = useState("");
   const query = search.trim().toLowerCase();
   const volcanoes = catalog?.volcanoes ?? [];
@@ -58,11 +58,7 @@ export function VolcanoCatalogPanel({ catalog, loading, error, isOffline, onRefr
                     {item.latitude.toFixed(4)}, {item.longitude.toFixed(4)}{item.elevation_m !== null && ` · ${item.elevation_m.toLocaleString("id-ID")} m`}
                   </p>
                 )}
-                {item.region_id ? (
-                  <button type="button" onClick={() => item.region_id && onOpenPack(item.region_id)} className="mt-2 min-h-11 rounded border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-2.5 text-xs font-bold">Buka paket {item.name}</button>
-                ) : (
-                  <p className="mt-1 text-xs text-[var(--ink-secondary)]">Paket evakuasi belum tersedia</p>
-                )}
+                <button type="button" onClick={() => onOpenVolcano(item.code)} className="mt-2 min-h-11 rounded border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-2.5 text-xs font-bold">Lihat {item.name} di peta</button>
               </li>
             ))}
           </ul>

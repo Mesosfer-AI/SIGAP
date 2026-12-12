@@ -3,15 +3,18 @@ import type {
   EvacuationPlanResponse,
   Position,
   RoadGraph,
+  RoutePath,
   RouteStep,
   ShelterItem,
   TurnManeuver,
+  ZoneExitPlan,
 } from "../types/models";
 import {
   type ActiveHazard,
   HazardSpatialIndex,
   bearingDeg,
   equirectangularDistanceM,
+  findContainingHazardIds,
   findContainingHardBlockIds,
   haversineDistanceM,
   OFFICIAL_VOLCANO_KRB,
@@ -74,12 +77,19 @@ export interface HazardApplicationStats {
 export interface EvacuationRouteOptions {
   startLat: number;
   startLng: number;
+  maxStartSnapDistanceM?: number;
   shelters: readonly ShelterItem[];
   targetShelterId?: string | null;
   previousEdgeIds?: readonly string[];
   closedPoskoEdgeIds?: readonly string[];
   topK?: number;
 }
+
+export type ZoneExitRouteOptions = Pick<EvacuationRouteOptions,
+  "startLat" | "startLng" | "maxStartSnapDistanceM" | "previousEdgeIds" | "closedPoskoEdgeIds"
+> & { bounds: readonly [number, number, number, number]; site?: RouteDestination };
+
+type RouteDestination = Pick<ShelterItem, "name" | "lat" | "lng">;
 
 class BinaryMinHeap {
   private nodes: Int32Array;
@@ -487,6 +497,7 @@ export function applyHazardsToGraph(
   compiled: CompiledRoadGraph,
   hazards: readonly ActiveHazard[],
   downgradedHardBlockIds?: ReadonlySet<string>,
+  strictEgress = false,
 ): HazardApplicationStats {
   const edgeCount = compiled.edgeCount;
   const edgeMultipliers = compiled.edgeMultipliers;
@@ -554,6 +565,7 @@ export function applyHazardsToGraph(
       maxLat,
       downgradedHardBlockIds,
       ESCAPE_PENALTY_MULTIPLIER,
+      strictEgress,
     );
 
     edgeDirections[e] = result.egressDirections ?? 3;
@@ -635,7 +647,7 @@ export function formatStepInstruction(
     case "u_turn":
       return `Putar balik menuju ${label}${distance}`;
     case "arrive":
-      return `Tiba di titik evakuasi aman: ${label}`;
+      return `Tiba di tujuan: ${label}`;
   }
 }
 
@@ -685,7 +697,7 @@ interface RawStepSegment {
 export function buildTurnSteps(
   compiled: CompiledRoadGraph,
   traversedEdges: readonly { edgeIdx: number; dir: number }[],
-  shelter: ShelterItem,
+  shelter: RouteDestination,
 ): {
   steps: RouteStep[];
   coordinates: Position[];
@@ -843,13 +855,13 @@ function reconstructRoute(
   compiled: CompiledRoadGraph,
   startNodeIdx: number,
   targetNodeIdx: number,
-  shelter: ShelterItem,
+  shelter: RouteDestination,
   weightedCostSec: number,
   parentNode: Int32Array,
   parentEdge: Int32Array,
   parentDir: Uint8Array,
   escapedFromHazard: boolean,
-): CandidateShelterRoute {
+): RoutePath {
   const reversedEdges: { edgeIdx: number; dir: number }[] = [];
   const reversedNodes: number[] = [compiled.nodeIds[targetNodeIdx]];
 
@@ -871,7 +883,6 @@ function reconstructRoute(
   const built = buildTurnSteps(compiled, reversedEdges, shelter);
 
   return {
-    shelter,
     targetNodeId: compiled.nodeIds[targetNodeIdx],
     distanceM: built.distanceM,
     etaSeconds: built.etaSeconds,
@@ -893,6 +904,7 @@ function buildRerouteReason(
   compiled: CompiledRoadGraph,
   previousEdgeIds: readonly string[] | undefined,
   newEdgeIds: readonly string[] | undefined,
+  flagEscapeEdges = true,
 ): string | null {
   if (!previousEdgeIds || previousEdgeIds.length === 0) {
     return null;
@@ -914,7 +926,7 @@ function buildRerouteReason(
       compiled.edgeBlockHazardTitles[eIdx] || "zona bahaya aktif";
     if (
       action === EDGE_ACTION_HARD_BLOCK ||
-      action === EDGE_ACTION_ESCAPE_DOWNGRADED
+      (flagEscapeEdges && action === EDGE_ACTION_ESCAPE_DOWNGRADED)
     ) {
       blockedRoad = roadName;
       blockedHazardTitle = hazardTitle;
@@ -982,18 +994,16 @@ function applyPoskoClosures(
   }
 }
 
-interface SearchOutcome {
-  candidates: CandidateShelterRoute[];
-}
-
-function runShortestPathSearch(
+function runShortestPathSearch<T extends RouteDestination>(
   compiled: CompiledRoadGraph,
   startIdx: number,
-  targetNodesToShelters: Map<number, ShelterItem[]>,
+  targetsAt: (node: number) => readonly T[] | undefined,
+  identifyTarget: (target: T) => string | number,
   targetLimit: number,
   astarGoalIdx: number | null,
   escapedFromHazard: boolean,
-): SearchOutcome {
+  canUseEdge?: (edgeIndex: number) => boolean,
+): { candidates: { path: RoutePath; target: T }[] } {
   const n = compiled.nodeCount;
   const gScore = new Float64Array(n);
   gScore.fill(Number.POSITIVE_INFINITY);
@@ -1028,8 +1038,8 @@ function runShortestPathSearch(
     : 0;
   heap.push(startIdx, initialF);
 
-  const candidates: CandidateShelterRoute[] = [];
-  const recordedShelterIds = new Set<string>();
+  const candidates: { path: RoutePath; target: T }[] = [];
+  const recordedTargetIds = new Set<string | number>();
 
   while (heap.size > 0) {
     const u = heap.popNode();
@@ -1039,27 +1049,28 @@ function runShortestPathSearch(
     closed[u] = 1;
     const gU = gScore[u];
 
-    const matchedShelters = targetNodesToShelters.get(u);
-    if (matchedShelters) {
-      for (let s = 0; s < matchedShelters.length; s += 1) {
-        const shelter = matchedShelters[s];
-        if (recordedShelterIds.has(shelter.shelter_id)) {
+    const targets = targetsAt(u);
+    if (targets) {
+      for (const target of targets) {
+        const targetId = identifyTarget(target);
+        if (recordedTargetIds.has(targetId)) {
           continue;
         }
-        recordedShelterIds.add(shelter.shelter_id);
-        candidates.push(
-          reconstructRoute(
+        recordedTargetIds.add(targetId);
+        candidates.push({
+          target,
+          path: reconstructRoute(
             compiled,
             startIdx,
             u,
-            shelter,
+            target,
             gU,
             parentNode,
             parentEdge,
             parentDir,
             escapedFromHazard,
           ),
-        );
+        });
         if (candidates.length >= targetLimit) {
           return { candidates };
         }
@@ -1076,7 +1087,8 @@ function runShortestPathSearch(
       }
       const eIdx = adjEdge[h];
       const mult = edgeMultipliers[eIdx];
-      if (!Number.isFinite(mult) || (edgeDirections[eIdx] & (1 << adjDir[h])) === 0) {
+      if (!Number.isFinite(mult) || (edgeDirections[eIdx] & (1 << adjDir[h])) === 0 ||
+          (canUseEdge && !canUseEdge(eIdx))) {
         continue;
       }
       const stepCost = edgeBaseCostSec[eIdx] * mult;
@@ -1108,11 +1120,11 @@ export function computeEvacuationPlan(
   const topK = Math.max(1, options.topK ?? 3);
 
   const snappedStart = snapNearestNode(compiled, options.startLat, options.startLng);
-  if (!snappedStart) {
+  if (!snappedStart || snappedStart.distanceM > (options.maxStartSnapDistanceM ?? Infinity)) {
     return {
       mode: options.targetShelterId ? "single_target_astar" : "multi_target_dijkstra",
       startNodeId: -1,
-      startSnapDistanceM: Number.POSITIVE_INFINITY,
+      startSnapDistanceM: snappedStart?.distanceM ?? Infinity,
       selected: null,
       candidates: [],
       excludedShelterIds: [],
@@ -1212,14 +1224,19 @@ export function computeEvacuationPlan(
       ? runShortestPathSearch(
           compiled,
           startIdx,
-          targetNodesToShelters,
+          (node) => targetNodesToShelters.get(node),
+          (shelter) => shelter.shelter_id,
           targetLimit,
           astarGoalIdx,
           escapedFromHazard,
         )
       : { candidates: [] };
 
-  const selected = outcome.candidates.length > 0 ? outcome.candidates[0] : null;
+  const candidates: CandidateShelterRoute[] = outcome.candidates.map(({ target, path }) => ({
+    ...path,
+    shelter: target,
+  }));
+  const selected = candidates[0] ?? null;
   const rerouteReason = buildRerouteReason(
     compiled,
     options.previousEdgeIds,
@@ -1237,12 +1254,102 @@ export function computeEvacuationPlan(
     startNodeId: snappedStart.nodeId,
     startSnapDistanceM: Math.round(snappedStart.distanceM),
     selected,
-    candidates: outcome.candidates,
+    candidates,
     excludedShelterIds,
     escapedFromHazard,
     rerouteReason,
     blockedEdgesCount: stats.blockedEdgesCount,
     penalizedEdgesCount: stats.penalizedEdgesCount,
     computeTimeMs: Math.round((performance.now() - t0) * 100) / 100,
+  };
+}
+
+export function evacuationZones(hazards: readonly ActiveHazard[]): ActiveHazard[] {
+  return hazards.filter((hazard) => hazard.hazardType !== "VOLUNTEER_VERIFIED_BLOCK");
+}
+
+export function computeZoneExitPlan(
+  compiled: CompiledRoadGraph,
+  hazards: readonly ActiveHazard[],
+  options: ZoneExitRouteOptions,
+): ZoneExitPlan {
+  const empty: ZoneExitPlan = {
+    status: "no_route", startSnapDistanceM: 0, selected: null, rerouteReason: null, blockedEdgesCount: 0,
+  };
+  const [west, south, east, north] = options.bounds;
+  const inBounds = (lat: number, lng: number) => lng >= west && lng <= east && lat >= south && lat <= north;
+  if (!inBounds(options.startLat, options.startLng)) return empty;
+
+  const zones = evacuationZones(hazards);
+  const originZoneIds = new Set(findContainingHazardIds(options.startLat, options.startLng, zones));
+  if (originZoneIds.size === 0 && !options.site) return { ...empty, status: "outside_zones" };
+
+  const snap = snapNearestNode(compiled, options.startLat, options.startLng);
+  empty.startSnapDistanceM = snap?.distanceM ?? Infinity;
+  if (!snap || snap.distanceM > (options.maxStartSnapDistanceM ?? Infinity)) return empty;
+
+  const { nodeLats, nodeLngs, edgeAabbs } = compiled;
+  const snappedZoneIds = findContainingHazardIds(nodeLats[snap.nodeIndex], nodeLngs[snap.nodeIndex], zones);
+  if (snappedZoneIds.length !== originZoneIds.size || snappedZoneIds.some((id) => !originZoneIds.has(id))) return empty;
+
+  if (!inBounds(nodeLats[snap.nodeIndex], nodeLngs[snap.nodeIndex])) return empty;
+
+  let targetIndex: number | null = null;
+  let siteAccess: RouteDestination | null = null;
+  if (options.site) {
+    const { lat, lng, name } = options.site;
+    if (!inBounds(lat, lng)) return empty;
+    const siteSnap = snapNearestNode(compiled, lat, lng);
+    if (!siteSnap || siteSnap.distanceM > 100) return empty;
+    const accessLat = nodeLats[siteSnap.nodeIndex];
+    const accessLng = nodeLngs[siteSnap.nodeIndex];
+    if (!inBounds(accessLat, accessLng)) return empty;
+    if (findContainingHazardIds(lat, lng, hazards).length ||
+      findContainingHazardIds(accessLat, accessLng, hazards).length) return empty;
+    const accessRestrictions = HazardSpatialIndex.build(hazards.map((hazard): ActiveHazard => ({
+      ...hazard, action: "HARD_BLOCK",
+    })));
+    const connector: Position[] = [[accessLng, accessLat], [lng, lat]];
+    const accessCheck = accessRestrictions?.classifyPolylineCoords(connector,
+      Math.min(lng, accessLng), Math.min(lat, accessLat), Math.max(lng, accessLng), Math.max(lat, accessLat));
+    if (accessCheck && accessCheck.action !== "CLEAR") return empty;
+    targetIndex = siteSnap.nodeIndex;
+    siteAccess = { name: `Akses jalan ke ${name}`, lat: accessLat, lng: accessLng };
+  }
+
+  // A lower KRB can surround a higher one. Allow passage through that lower
+  // KRB as part of the exit, while requiring the destination to be beyond it.
+  const startKrbLevel = zones.reduce((level, zone) =>
+    originZoneIds.has(zone.id) ? Math.max(level, zone.krbLevel ?? 0) : level, 0);
+  const restrictions = hazards.map((hazard): ActiveHazard => {
+    const lowerKrb = hazard.krbLevel !== undefined && hazard.krbLevel < startKrbLevel && !originZoneIds.has(hazard.id);
+    return { ...hazard, action: lowerKrb ? "SOFT_PENALTY" : "HARD_BLOCK" };
+  });
+  const stats = applyHazardsToGraph(compiled, restrictions, originZoneIds, true);
+  applyPoskoClosures(compiled, stats, options.closedPoskoEdgeIds);
+  const { candidates } = runShortestPathSearch(
+    compiled, snap.nodeIndex,
+    (node) => {
+      if (siteAccess) return node === targetIndex ? [siteAccess] : undefined;
+      const lat = nodeLats[node];
+      const lng = nodeLngs[node];
+      if (node === snap.nodeIndex || findContainingHazardIds(lat, lng, zones).length > 0) return;
+      return [{ name: "Titik keluar zona", lat, lng }];
+    },
+    () => 0, 1, targetIndex, originZoneIds.size > 0,
+    (edge) => {
+      const offset = edge * 4;
+      return inBounds(edgeAabbs[offset + 1], edgeAabbs[offset]) &&
+        inBounds(edgeAabbs[offset + 3], edgeAabbs[offset + 2]);
+    },
+  );
+  const match = candidates[0];
+  const selected = match ? { ...match.path, destination: match.target } : null;
+  return {
+    status: selected ? "route_found" : "no_route",
+    startSnapDistanceM: snap.distanceM,
+    selected,
+    rerouteReason: buildRerouteReason(compiled, options.previousEdgeIds, selected?.edgeIds, false),
+    blockedEdgesCount: stats.blockedEdgesCount,
   };
 }

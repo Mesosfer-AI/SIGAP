@@ -9,6 +9,14 @@ use reqwest::header::{CONTENT_TYPE, HeaderMap, RETRY_AFTER};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use tokio::sync::Mutex;
 
+tokio::task_local! {
+    static REQUIRE_FRESH_MAGMA: ();
+}
+
+pub(crate) async fn with_fresh_magma<T>(future: impl std::future::Future<Output = T>) -> T {
+    REQUIRE_FRESH_MAGMA.scope((), future).await
+}
+
 use crate::config::AppConfig;
 use crate::core::error::{AppError, AppResult};
 use crate::hazard::geometry::is_in_indonesia_bbox;
@@ -39,12 +47,15 @@ const MAX_BACKOFF_SECS: u64 = 86_400;
 const AREA_CACHE_TTL_SECS: u64 = 3_600;
 const PRESS_RELEASE_CACHE_TTL_SECS: u64 = 3_600;
 const CAP_DETAIL_CACHE_TTL_SECS: u64 = 3_600;
+const CAP_FEED_PATH: &str = "/api/public/cap/feed";
+const CAP_FEED_RETRY_DELAY: StdDuration = StdDuration::from_millis(500);
 const MY_LOCATION_CACHE_TTL_SECS: u64 = 300;
 const WMS_CACHE_TTL_SECS: u64 = 3_600;
 const STALE_CACHE_TTL_SECS: u64 = 86_400;
 
 const PNG_SIGNATURE: &[u8] = b"\x89PNG\r\n\x1a\n";
 const VOLCANO_LIST_CACHE_KEY: &str = "magma:v2:volcano:list";
+const VAR_LIST_CACHE_KEY: &str = "magma:v2:volcano:var";
 
 #[derive(Serialize, Deserialize)]
 #[serde(untagged)]
@@ -75,6 +86,7 @@ pub struct MagmaClient {
     cache: Arc<RedisCache>,
     token_manager: TokenManager,
     volcano_list_lock: Arc<Mutex<()>>,
+    var_list_lock: Arc<Mutex<()>>,
 }
 
 impl fmt::Debug for MagmaClient {
@@ -107,6 +119,7 @@ impl MagmaClient {
             cache,
             token_manager,
             volcano_list_lock: Arc::new(Mutex::new(())),
+            var_list_lock: Arc::new(Mutex::new(())),
         })
     }
 
@@ -158,8 +171,13 @@ impl MagmaClient {
     }
 
     pub async fn fetch_var_list(&self) -> AppResult<Vec<VarItem>> {
+        if let Some(cached) = self.read_cached_json(VAR_LIST_CACHE_KEY).await {
+            return Ok(cached);
+        }
+        // The scheduled snapshot and the catalog overlay share the same cache fill.
+        let _guard = self.var_list_lock.lock().await;
         self.get_v2_json(
-            "magma:v2:volcano:var",
+            VAR_LIST_CACHE_KEY,
             self.config.medium_poll_secs,
             "/api/v2/volcano/var",
             &[],
@@ -266,17 +284,10 @@ impl MagmaClient {
         }
 
         let stale_key = stale_cache_key(cache_key);
-        let path = "/api/public/cap/feed";
-        let xml = match self.send_public_text(path).await {
+        let xml = match self.send_public_text(CAP_FEED_PATH).await {
             Ok(Some(xml)) => xml,
             Ok(None) => return Ok(Vec::new()),
-            Err(err) => {
-                if let Some(stale) = self.read_cached_json::<Vec<CapFeedEntry>>(&stale_key).await {
-                    tracing::warn!(path, error = %err, "CAP feed failed; serving stale cache");
-                    return Ok(stale);
-                }
-                return Err(err);
-            }
+            Err(err) => return self.stale_or_error(&stale_key, err).await,
         };
 
         let entries = parse_cap_feed(&xml)?;
@@ -466,37 +477,51 @@ impl MagmaClient {
     // CF-01: /api/public/** endpoints do not send Bearer tokens and do not consume /api/v2 quota.
     async fn send_public_text(&self, path: &str) -> AppResult<Option<String>> {
         let url = format!("{}{path}", self.base_url());
-        let response = self.http.get(&url).send().await.map_err(|err| {
-            AppError::Upstream(format!(
-                "MAGMA public request to {path} failed: {}",
-                err.without_url()
-            ))
-        })?;
+        let mut can_retry = path == CAP_FEED_PATH;
 
-        let status = response.status();
-        match status {
-            StatusCode::OK => {
-                let body = response.text().await.map_err(|err| {
-                    AppError::Upstream(format!(
+        loop {
+            let response = match self.http.get(&url).send().await {
+                Ok(response) => response,
+                Err(err) if can_retry && (err.is_request() || err.is_timeout()) => {
+                    can_retry = false;
+                    tokio::time::sleep(CAP_FEED_RETRY_DELAY).await;
+                    continue;
+                }
+                Err(err) => {
+                    return Err(AppError::Upstream(format!(
+                        "MAGMA public request to {path} failed: {}",
+                        err.without_url()
+                    )));
+                }
+            };
+
+            return match response.status() {
+                StatusCode::OK => match response.text().await {
+                    Ok(body) => Ok(Some(body)),
+                    Err(_) if can_retry => {
+                        can_retry = false;
+                        tokio::time::sleep(CAP_FEED_RETRY_DELAY).await;
+                        continue;
+                    }
+                    Err(err) => Err(AppError::Upstream(format!(
                         "failed to read MAGMA public response from {path}: {}",
                         err.without_url()
-                    ))
-                })?;
-                Ok(Some(body))
-            }
-            StatusCode::NOT_FOUND => Ok(None),
-            StatusCode::TOO_MANY_REQUESTS => {
-                let retry_after_secs =
-                    parse_retry_after_secs(response.headers(), DEFAULT_V2_RETRY_AFTER_SECS);
-                Err(AppError::RateLimited {
-                    message: format!("MAGMA public endpoint {path} rate limited"),
-                    retry_after_secs,
-                })
-            }
-            other => Err(AppError::Upstream(format!(
-                "MAGMA public endpoint {path} returned HTTP {}",
-                other.as_u16()
-            ))),
+                    ))),
+                },
+                StatusCode::NOT_FOUND => Ok(None),
+                StatusCode::TOO_MANY_REQUESTS => {
+                    let retry_after_secs =
+                        parse_retry_after_secs(response.headers(), DEFAULT_V2_RETRY_AFTER_SECS);
+                    Err(AppError::RateLimited {
+                        message: format!("MAGMA public endpoint {path} rate limited"),
+                        retry_after_secs,
+                    })
+                }
+                other => Err(AppError::Upstream(format!(
+                    "MAGMA public endpoint {path} returned HTTP {}",
+                    other.as_u16()
+                ))),
+            };
         }
     }
 
@@ -709,6 +734,9 @@ impl MagmaClient {
         stale_key: &str,
         err: AppError,
     ) -> AppResult<T> {
+        if REQUIRE_FRESH_MAGMA.try_with(|_| ()).is_ok() {
+            return Err(err);
+        }
         if let Some(stale) = self.read_cached_json::<T>(stale_key).await {
             tracing::warn!(
                 stale_key,
@@ -1033,6 +1061,57 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn cap_feed_retries_truncated_response_before_using_stale_cache() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base_url = format!("http://{}", listener.local_addr().unwrap());
+        let server = tokio::spawn(async move {
+            let feed = "<feed><entry><id>magma:current</id><title>CAP alert</title>\
+                        <updated>2026-12-12T06:00:00Z</updated></entry></feed>";
+            for (body, length) in [("<feed>", 100), (feed, feed.len())] {
+                let (socket, _) = listener.accept().await.unwrap();
+                let mut socket = BufReader::new(socket);
+                let mut line = String::new();
+                socket.read_line(&mut line).await.unwrap();
+                assert!(line.starts_with("GET /api/public/cap/feed "));
+                loop {
+                    line.clear();
+                    let read = socket.read_line(&mut line).await.unwrap();
+                    assert_ne!(read, 0, "request closed before end of headers");
+                    if line == "\r\n" {
+                        break;
+                    }
+                }
+                let response = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Length: {length}\r\nConnection: close\r\n\r\n{body}"
+                );
+                socket
+                    .get_mut()
+                    .write_all(response.as_bytes())
+                    .await
+                    .unwrap();
+                socket.get_mut().shutdown().await.unwrap();
+            }
+        });
+
+        let cache = Arc::new(RedisCache::new_in_memory());
+        cache
+            .set_json_ex(
+                "stale:magma:public:cap:feed",
+                &Vec::<CapFeedEntry>::new(),
+                600,
+            )
+            .await
+            .unwrap();
+        let pg = Arc::new(PgStore::new_in_memory());
+        let client = MagmaClient::new(live_config(&base_url), pg, cache).unwrap();
+
+        let entries = client.fetch_cap_feed().await.expect("retry should recover");
+        assert_eq!(entries.len(), 1);
+        assert_eq!(entries[0].id, "magma:current");
+        server.await.unwrap();
+    }
+
+    #[tokio::test]
     async fn cf10_my_location_rejects_outside_indonesia_and_accepts_merapi() {
         let (_mock, cfg) = crate::magma::test_mock::spawn_mock_magma().await;
         let pg = Arc::new(PgStore::new_in_memory());
@@ -1324,6 +1403,8 @@ mod tests {
             .expect("backoff with stale cache must serve stale payload");
         assert_eq!(served_stale.len(), 1);
         assert_eq!(served_stale[0].ga_code, "SMR");
+        let live_result = with_fresh_magma(client.fetch_volcano_list()).await;
+        assert!(matches!(live_result, Err(AppError::RateLimited { .. })));
         assert_eq!(state.volcano_hits.load(Ordering::SeqCst), 1);
     }
 

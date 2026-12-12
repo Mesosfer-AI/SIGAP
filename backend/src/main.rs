@@ -9,6 +9,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let magma_credentials_configured = config.has_magma_credentials();
     let postgres_enabled = config.database_url.is_some();
     let redis_enabled = config.redis_url.is_some();
+    if config.production && (!magma_credentials_configured || !postgres_enabled) {
+        return Err("SIGAP_ENV=production requires live MAGMA credentials and DATABASE_URL".into());
+    }
 
     tracing::info!(
         magma_credentials_configured,

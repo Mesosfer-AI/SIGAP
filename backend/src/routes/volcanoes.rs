@@ -1,14 +1,27 @@
 use std::collections::HashSet;
 
-use axum::{Json, extract::State, response::IntoResponse};
+use axum::{
+    Json,
+    extract::{Path, State},
+    response::IntoResponse,
+};
 use chrono::{DateTime, Utc};
 use http::header::CACHE_CONTROL;
 use serde::Serialize;
+use serde_json::Value;
 use utoipa::ToSchema;
 
 use crate::core::error::{AppError, AppResult, ErrorResponse};
 use crate::core::state::AppState;
-use crate::hazard::snapshot::supported_regions;
+use crate::hazard::geometry::is_in_indonesia_bbox;
+use crate::hazard::krb::catalog_krb_zones;
+use crate::hazard::parser::extract_volcano_zones;
+use crate::hazard::snapshot::{
+    collect_recommendations, feature_collection_value, recommendation_zone_features,
+    supported_regions_in_dir,
+};
+use crate::magma::client::with_fresh_magma;
+use crate::models::magma::{VarItem, VolcanoItem};
 
 #[derive(Serialize, ToSchema)]
 pub struct VolcanoCatalogItem {
@@ -32,6 +45,26 @@ pub struct VolcanoCatalog {
     volcanoes: Vec<VolcanoCatalogItem>,
 }
 
+#[derive(Serialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum RecommendationStatus {
+    Available,
+    NoBoundary,
+    Unavailable,
+}
+
+#[derive(Serialize, ToSchema)]
+pub struct VolcanoCatalogHazards {
+    /// Approximate polygons derived from the MAGMA activity report recommendations.
+    #[schema(value_type = Object)]
+    hazard_polygons: Value,
+    /// Published PVMBG zoning with source and edition metadata, where verified.
+    #[schema(value_type = Option<Object>)]
+    official_krb_zones: Option<Value>,
+    recommendation_issued_at: Option<String>,
+    recommendation_status: RecommendationStatus,
+}
+
 #[utoipa::path(
     get,
     path = "/bff/v1/volcanoes",
@@ -43,8 +76,8 @@ pub struct VolcanoCatalog {
     )
 )]
 pub async fn list_volcanoes(State(state): State<AppState>) -> AppResult<impl IntoResponse> {
-    let (fetched_at, list) = state.magma.fetch_volcano_catalog().await?;
-    let regions = supported_regions();
+    let (fetched_at, list) = with_fresh_magma(state.magma.fetch_volcano_catalog()).await?;
+    let regions = supported_regions_in_dir(&state.config.pack_dir);
     let mut seen = HashSet::new();
     let mut volcanoes = Vec::with_capacity(list.len());
     for item in list {
@@ -57,7 +90,8 @@ pub async fn list_volcanoes(State(state): State<AppState>) -> AppResult<impl Int
             .iter()
             .find(|region| {
                 region.volcano_code.eq_ignore_ascii_case(&code)
-                    || item.smithsonian_id == Some(region.smithsonian_id)
+                    || (region.smithsonian_id > 0
+                        && item.smithsonian_id == Some(region.smithsonian_id))
             })
             .map(|region| region.region_id.clone());
         volcanoes.push(VolcanoCatalogItem {
@@ -88,4 +122,127 @@ pub async fn list_volcanoes(State(state): State<AppState>) -> AppResult<impl Int
             volcanoes,
         }),
     ))
+}
+
+#[utoipa::path(
+    get,
+    path = "/bff/v1/volcanoes/{code}/hazards",
+    tag = "Geohazards & Location",
+    params(("code" = String, Path, description = "MAGMA volcano code")),
+    responses(
+        (status = 200, description = "Hazard overlays for the volcano, independent of evacuation packs", body = VolcanoCatalogHazards),
+        (status = 400, description = "Invalid MAGMA volcano code", body = ErrorResponse),
+        (status = 404, description = "Unknown MAGMA volcano", body = ErrorResponse),
+        (status = 429, description = "Catalog source rate limited", body = ErrorResponse),
+        (status = 502, description = "Catalog source unavailable", body = ErrorResponse)
+    )
+)]
+pub async fn get_catalog_hazards(
+    State(state): State<AppState>,
+    Path(code): Path<String>,
+) -> AppResult<impl IntoResponse> {
+    let code = code.trim().to_ascii_uppercase();
+    if !(2..=12).contains(&code.len()) || !code.bytes().all(|b| b.is_ascii_alphanumeric()) {
+        return Err(AppError::BadRequest("invalid MAGMA volcano code".to_owned()));
+    }
+
+    let (catalog, reports) = tokio::join!(
+        state.magma.fetch_volcano_list(),
+        with_fresh_magma(state.magma.fetch_var_list())
+    );
+    let volcano = catalog.as_ref().ok().and_then(|items| {
+        items
+            .iter()
+            .find(|item| item.ga_code.trim().eq_ignore_ascii_case(&code))
+    });
+    let var = reports.as_ref().ok().and_then(|items| {
+        items
+            .iter()
+            .find(|item| item.gunung_api.code.trim().eq_ignore_ascii_case(&code))
+    });
+    let catalog_name = volcano.map(|item| item.ga_nama_gapi.trim()).filter(|name| !name.is_empty());
+    let name = catalog_name
+        .or_else(|| var.map(|item| item.gunung_api.nama.trim()).filter(|name| !name.is_empty()))
+        .unwrap_or(&code);
+    let official_krb_zones = catalog_krb_zones(&code, catalog_name, &state.config.pack_dir);
+
+    if volcano.is_none() && var.is_none() && official_krb_zones.is_none() {
+        catalog?;
+        return Err(AppError::NotFound(format!("unknown MAGMA volcano: {code}")));
+    }
+
+    let (hazard_polygons, recommendation_issued_at, recommendation_status) =
+        build_var_overlay(&code, name, volcano, var);
+    Ok((
+        [(CACHE_CONTROL, "no-store")],
+        Json(VolcanoCatalogHazards {
+            hazard_polygons,
+            official_krb_zones,
+            recommendation_issued_at,
+            recommendation_status,
+        }),
+    ))
+}
+
+fn build_var_overlay(
+    code: &str,
+    name: &str,
+    volcano: Option<&VolcanoItem>,
+    var: Option<&VarItem>,
+) -> (Value, Option<String>, RecommendationStatus) {
+    let Some((var, report)) = var.and_then(|var| Some((var, var.laporan_terakhir.as_ref()?))) else {
+        return (
+            feature_collection_value(Vec::new()),
+            None,
+            RecommendationStatus::Unavailable,
+        );
+    };
+    let issued_at = report.tanggal.clone();
+    let recommendations = collect_recommendations(Some(report), None, &[]);
+    let zones = extract_volcano_zones(&recommendations);
+    if zones.circular_radius_km.is_none() && zones.sectors.is_empty() {
+        return (
+            feature_collection_value(Vec::new()),
+            issued_at,
+            RecommendationStatus::NoBoundary,
+        );
+    }
+
+    let var_center = var
+        .gunung_api
+        .koordinat
+        .as_ref()
+        .and_then(|point| Some((point.latitude?, point.longitude?)));
+    let catalog_center = volcano.and_then(|item| Some((item.ga_lat_gapi?, item.ga_lon_gapi?)));
+    let Some(center) = [var_center, catalog_center]
+        .into_iter()
+        .flatten()
+        .find(|&(lat, lng)| is_in_indonesia_bbox(lat, lng))
+    else {
+        return (
+            feature_collection_value(Vec::new()),
+            issued_at,
+            RecommendationStatus::Unavailable,
+        );
+    };
+
+    let status_level = if (1..=4).contains(&var.gunung_api.status) {
+        var.gunung_api.status
+    } else {
+        volcano.map_or(0, |item| item.ga_status)
+    };
+    let features = recommendation_zone_features(
+        code,
+        name,
+        center,
+        zones,
+        status_level >= 3,
+        ("/api/v2/volcano/var", issued_at.as_deref()),
+    );
+    let status = if features.is_empty() {
+        RecommendationStatus::NoBoundary
+    } else {
+        RecommendationStatus::Available
+    };
+    (feature_collection_value(features), issued_at, status)
 }

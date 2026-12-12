@@ -185,7 +185,7 @@ export function OfflinePackPanel({
           Paket Wilayah Offline (IndexedDB)
         </h2>
         <p className="mt-1 text-xs text-[var(--ink-secondary)]">
-          Unduh peta vektor PMTiles, graf jalan OSM, 15 TES tervalidasi, dan snapshot MAGMA agar
+          Unduh peta vektor PMTiles, graf jalan OSM, dan snapshot MAGMA agar
           evakuasi berjalan penuh saat Airplane Mode.
         </p>
       </div>
@@ -349,7 +349,9 @@ export function OfflinePackPanel({
             const status = packStatuses[region.region_id];
             const isDownloading = downloadProgress?.regionId === region.region_id;
             const isActiveRegion = region.region_id === selectedRegionId;
-            const totalEstimatedBytes = region.pmtiles_bytes + region.graph_bytes;
+            const tileBytes = status?.hasVectorTiles ? status.vectorTilesBytes : region.pmtiles_bytes;
+            const graphBytes = status?.pack?.graph_bytes ?? region.graph_bytes;
+            const totalBytes = tileBytes > 0 && graphBytes > 0 ? tileBytes + graphBytes : 0;
 
             return (
               <article
@@ -370,7 +372,11 @@ export function OfflinePackPanel({
                     </p>
                   </div>
 
-                  {status?.installed && status.hasVectorTiles ? (
+                  {status?.installed && !status.hasRegionRoadGraph ? (
+                    <span className="shrink-0 rounded-[4px] border border-[var(--caution)] bg-[var(--caution-bg)] px-2 py-1 text-[11px] font-bold text-[var(--caution)]">
+                      Perlu Unduh Ulang
+                    </span>
+                  ) : status?.installed && status.hasVectorTiles ? (
                     <span className="inline-flex shrink-0 items-center gap-1 rounded-[4px] border border-[var(--safe)] bg-[var(--safe-bg)] px-2 py-1 text-[11px] font-extrabold text-[var(--safe)]">
                       <CheckCircleIcon size={13} />
                       {status.pack?.official_krb_zones ? "SIAP OFFLINE" : "PETA OFFLINE"}
@@ -386,27 +392,19 @@ export function OfflinePackPanel({
                   <div>
                     <dt className="text-[var(--ink-secondary)]">Peta Vektor PMTiles</dt>
                     <dd className="font-telemetry font-bold text-[var(--ink-primary)]">
-                      {status?.hasVectorTiles
-                        ? formatBytes(status.vectorTilesBytes)
-                        : formatBytes(region.pmtiles_bytes)}
+                      {tileBytes > 0 ? formatBytes(tileBytes) : "Belum tersedia"}
                     </dd>
                   </div>
                   <div>
                     <dt className="text-[var(--ink-secondary)]">Graf Jalan OSM</dt>
                     <dd className="font-telemetry font-bold text-[var(--ink-primary)]">
-                      {formatBytes(status?.pack?.graph_bytes ?? region.graph_bytes)}
+                      {graphBytes > 0 ? formatBytes(graphBytes) : "Belum tersedia"}
                     </dd>
                   </div>
                   <div>
-                    <dt className="text-[var(--ink-secondary)]">Titik Evakuasi (TES)</dt>
+                    <dt className="text-[var(--ink-secondary)]">Ukuran Paket</dt>
                     <dd className="font-telemetry font-bold text-[var(--ink-primary)]">
-                      {status?.sheltersCount || region.shelters_count} lokasi
-                    </dd>
-                  </div>
-                  <div>
-                    <dt className="text-[var(--ink-secondary)]">Total Estimasi</dt>
-                    <dd className="font-telemetry font-bold text-[var(--ink-primary)]">
-                      {formatBytes(totalEstimatedBytes)}
+                      {totalBytes > 0 ? formatBytes(totalBytes) : "Belum tersedia"}
                     </dd>
                   </div>
                 </dl>

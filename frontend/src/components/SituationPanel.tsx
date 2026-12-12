@@ -1,12 +1,11 @@
+import type { ReactNode } from "react";
 import type { OfflinePackStatus } from "../db/database";
 import {
-  PILOT_PRESET_LOCATIONS,
   type LocationCheckResponse,
-  type PilotPresetLocation,
   type RegionDefinition,
   type UnifiedHazardSnapshot,
 } from "../types/models";
-import { formatCoords, formatDistance, formatTimestampId } from "../utils/format";
+import { formatCoords, formatTimestampId } from "../utils/format";
 import {
   CheckCircleIcon,
   GpsTargetIcon,
@@ -21,19 +20,28 @@ export interface SituationPanelProps {
   snapshotLoading: boolean;
   snapshotError: string | null;
   activeHazardCount: number;
-  activeSimulationCount: number;
   packStatus: OfflinePackStatus | null;
   graphReady: boolean;
   graphLoading: boolean;
-  userLocation: { lat: number; lng: number; label: string };
+  userLocation: { lat: number; lng: number; label: string } | null;
   locationCheck: LocationCheckResponse | null;
   locationLoading: boolean;
   locationError: string | null;
   gpsError: string | null;
+  gpsSearching: boolean;
+  evacuationBlockedReason: string | null;
+  evacuationSites?: ReactNode;
+  manualLocationPicking: boolean;
+  manualLocationPin: { lat: number; lng: number } | null;
+  manualLocationError?: string | null;
+  suggestedRegionName?: string;
   isOffline: boolean;
   onStartEvacuation: () => void;
   onUseGps: () => void;
-  onSelectPreset: (preset: PilotPresetLocation) => void;
+  onSelectSuggestedRegion?: () => void;
+  onBeginManualLocation: () => void;
+  onConfirmManualLocation: () => void;
+  onCancelManualLocation: () => void;
   onRecheckLocation: () => void;
   onOpenOfflinePacks: () => void;
   onRetrySnapshot: () => void;
@@ -45,7 +53,6 @@ export function SituationPanel({
   snapshotLoading,
   snapshotError,
   activeHazardCount,
-  activeSimulationCount,
   packStatus,
   graphReady,
   graphLoading,
@@ -54,10 +61,20 @@ export function SituationPanel({
   locationLoading,
   locationError,
   gpsError,
+  gpsSearching,
+  evacuationBlockedReason,
+  evacuationSites,
+  manualLocationPicking,
+  manualLocationPin,
+  manualLocationError,
+  suggestedRegionName,
   isOffline,
   onStartEvacuation,
   onUseGps,
-  onSelectPreset,
+  onSelectSuggestedRegion,
+  onBeginManualLocation,
+  onConfirmManualLocation,
+  onCancelManualLocation,
   onRecheckLocation,
   onOpenOfflinePacks,
   onRetrySnapshot,
@@ -93,7 +110,9 @@ export function SituationPanel({
               className="inline-flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-[4px] border border-[var(--safe)]/65 bg-[var(--safe-bg)] px-3 py-1.5 text-[11px] font-bold text-[var(--safe)]"
             >
               <CheckCircleIcon size={13} />
-              <span>{packStatus.pack?.official_krb_zones ? "SIAP OFFLINE" : "PETA OFFLINE"}</span>
+              <span>{!packStatus.hasRegionRoadGraph
+                ? "Unduh Ulang Paket"
+                : packStatus.pack?.official_krb_zones ? "SIAP OFFLINE" : "PETA OFFLINE"}</span>
             </button>
           ) : (
             <button
@@ -150,11 +169,6 @@ export function SituationPanel({
             <span className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 py-1 font-telemetry text-xs font-semibold text-[var(--ink-secondary)]">
               {activeHazardCount} zona aktif
             </span>
-            {activeSimulationCount > 0 && (
-              <span className="rounded-[4px] border-2 border-[var(--danger)] bg-[var(--danger-bg)] px-2 py-1 text-xs font-extrabold text-[var(--danger)]">
-                SIMULASI AKTIF
-              </span>
-            )}
           </div>
         )}
       </div>
@@ -162,18 +176,38 @@ export function SituationPanel({
       <button
         type="button"
         onClick={onStartEvacuation}
-        disabled={graphLoading}
+        disabled={graphLoading || Boolean(evacuationBlockedReason)}
+        aria-describedby={evacuationBlockedReason ? "evacuation-blocked-reason" : undefined}
         className="flex min-h-[56px] w-full items-center justify-center gap-2.5 rounded-[6px] border-2 border-[var(--border-strong)] bg-[var(--cta-danger)] px-4 py-3 text-base font-extrabold tracking-wide text-[var(--cta-ink)] shadow-sm transition-opacity hover:opacity-95 disabled:opacity-60"
       >
         <RouteSafeIcon size={22} />
         <span>
           {graphLoading
-            ? "MEMUAT GRAF JALAN EVAKUASI..."
+            ? "MEMUAT GRAF JALAN..."
             : graphReady
-              ? "EVAKUASI SEKARANG"
-              : "EVAKUASI SEKARANG (MUAT GRAF)"}
+              ? "CARI RUTE KELUAR ZONA"
+              : "MUAT GRAF DAN CARI RUTE"}
         </span>
       </button>
+
+      {evacuationBlockedReason && (
+        <div className="rounded-[6px] border border-[var(--caution)] bg-[var(--caution-bg)] p-3 text-xs text-[var(--caution)]">
+          <p id="evacuation-blocked-reason" role="status" className="font-bold">
+            {evacuationBlockedReason}
+          </p>
+          {suggestedRegionName && onSelectSuggestedRegion && (
+            <button
+              type="button"
+              onClick={onSelectSuggestedRegion}
+              className="mt-2 inline-flex min-h-[44px] items-center rounded-[4px] border border-[var(--caution)] bg-[var(--bg-surface)] px-3.5 font-bold text-[var(--caution)]"
+            >
+              Pindah ke {suggestedRegionName}
+            </button>
+          )}
+        </div>
+      )}
+
+      {evacuationSites}
 
       {!graphReady && !graphLoading && isOffline && (
         <div className="rounded-[6px] border border-[var(--caution)] bg-[var(--caution-bg)] p-3 text-xs text-[var(--caution)]">
@@ -194,11 +228,15 @@ export function SituationPanel({
             <h2 className="text-sm font-extrabold text-[var(--ink-primary)]">
               Status Keamanan Lokasi Anda
             </h2>
-            <p className="mt-0.5 text-xs text-[var(--ink-secondary)]">
-              {userLocation.label} ·{" "}
-              <span className="font-telemetry">
-                {formatCoords(userLocation.lat, userLocation.lng)}
-              </span>
+            <p role="status" className="mt-0.5 text-xs text-[var(--ink-secondary)]">
+              {gpsSearching ? "Mencari lokasi…" : userLocation ? (
+                <>
+                  {userLocation.label} ·{" "}
+                  <span className="font-telemetry">
+                    {formatCoords(userLocation.lat, userLocation.lng)}
+                  </span>
+                </>
+              ) : "Lokasi belum ditentukan."}
             </p>
           </div>
         </div>
@@ -207,19 +245,31 @@ export function SituationPanel({
           <button
             type="button"
             onClick={onUseGps}
-            className="inline-flex min-h-[44px] items-center gap-2 rounded-[4px] border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-3.5 text-xs font-bold text-[var(--ink-primary)] hover:bg-[var(--bg-canvas)]"
+            disabled={gpsSearching}
+            className="inline-flex min-h-[44px] items-center gap-2 rounded-[4px] border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-3.5 text-xs font-bold text-[var(--ink-primary)] hover:bg-[var(--bg-canvas)] disabled:opacity-60"
           >
             <GpsTargetIcon size={15} />
             <span>Gunakan GPS</span>
           </button>
-          <button
-            type="button"
-            onClick={onRecheckLocation}
-            disabled={locationLoading}
-            className="inline-flex min-h-[44px] items-center rounded-[4px] border border-[var(--border-strong)] bg-[var(--bg-surface)] px-3.5 text-xs font-bold text-[var(--ink-primary)] hover:bg-[var(--bg-elevated)] disabled:opacity-60"
-          >
-            {locationLoading ? "Memeriksa..." : "Cek Ulang Lokasi"}
-          </button>
+          {!manualLocationPicking && (
+            <button
+              type="button"
+              onClick={onBeginManualLocation}
+              className="inline-flex min-h-[44px] items-center rounded-[4px] border border-[var(--border-strong)] bg-[var(--bg-surface)] px-3.5 text-xs font-bold text-[var(--ink-primary)] hover:bg-[var(--bg-elevated)]"
+            >
+              Pilih Titik di Peta
+            </button>
+          )}
+          {userLocation && (
+            <button
+              type="button"
+              onClick={onRecheckLocation}
+              disabled={locationLoading}
+              className="inline-flex min-h-[44px] items-center rounded-[4px] border border-[var(--border-strong)] bg-[var(--bg-surface)] px-3.5 text-xs font-bold text-[var(--ink-primary)] hover:bg-[var(--bg-elevated)] disabled:opacity-60"
+            >
+              {locationLoading ? "Memeriksa..." : "Cek Ulang Lokasi"}
+            </button>
+          )}
         </div>
 
         {gpsError && (
@@ -228,41 +278,43 @@ export function SituationPanel({
           </p>
         )}
 
-        <div>
-          <p className="mb-2 text-[11px] font-bold uppercase tracking-wide text-[var(--ink-secondary)]">
-            Preset Titik Pilot Lapangan
-          </p>
-          <div className="flex flex-wrap gap-2.5">
-            {PILOT_PRESET_LOCATIONS.map((preset) => {
-              const isSelected =
-                Math.abs(userLocation.lat - preset.lat) < 0.0005 &&
-                Math.abs(userLocation.lng - preset.lng) < 0.0005;
-              return (
-                <button
-                  key={preset.id}
-                  type="button"
-                  onClick={() => onSelectPreset(preset)}
-                  aria-pressed={isSelected}
-                  className={`min-h-[44px] rounded-[4px] border px-3.5 py-2 text-xs font-bold ${
-                    isSelected
-                      ? "border-[var(--border-strong)] bg-[var(--ink-primary)] text-[var(--bg-surface)]"
-                      : "border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--ink-primary)] hover:border-[var(--border-strong)]"
-                  }`}
-                >
-                  {preset.label}
-                </button>
-              );
-            })}
+        {manualLocationPicking && (
+          <div className="space-y-2 rounded-[4px] border border-[var(--border-strong)] bg-[var(--bg-elevated)] p-3 text-xs">
+            <p role="status" className="text-[var(--ink-primary)]">
+              {manualLocationPin ? (
+                <>Titik dipilih · <span className="font-telemetry">{formatCoords(manualLocationPin.lat, manualLocationPin.lng)}</span></>
+              ) : "Ketuk posisi Anda di peta untuk memilih titik."}
+            </p>
+            {manualLocationError && (
+              <p role="alert" className="font-bold text-[var(--danger)]">{manualLocationError}</p>
+            )}
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={onConfirmManualLocation}
+                disabled={!manualLocationPin || Boolean(manualLocationError)}
+                className="min-h-[44px] rounded-[4px] border border-[var(--border-strong)] bg-[var(--ink-primary)] px-3.5 font-bold text-[var(--bg-surface)] disabled:opacity-60"
+              >
+                Konfirmasi Titik
+              </button>
+              <button
+                type="button"
+                onClick={onCancelManualLocation}
+                className="min-h-[44px] rounded-[4px] border border-[var(--border-strong)] bg-[var(--bg-surface)] px-3.5 font-bold text-[var(--ink-primary)]"
+              >
+                Batal
+              </button>
+            </div>
           </div>
-        </div>
+        )}
 
-        {locationLoading && (
+        {userLocation && locationLoading && (
           <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-3 text-xs text-[var(--ink-secondary)]">
             Memeriksa posisi terhadap poligon KRB resmi PVMBG dan gerakan tanah...
           </div>
         )}
 
-        {!locationLoading && locationError && (
+        {userLocation && !locationLoading && locationError && (
           <div
             role="alert"
             className="rounded-[4px] border border-[var(--danger)] bg-[var(--danger-bg)] p-3 text-xs text-[var(--danger)]"
@@ -272,13 +324,13 @@ export function SituationPanel({
           </div>
         )}
 
-        {!locationLoading && !locationError && !locationCheck && (
+        {userLocation && !locationLoading && !locationError && !locationCheck && (
           <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-3 text-xs text-[var(--ink-secondary)]">
             Belum ada hasil pemeriksaan lokasi. Tekan Cek Ulang Lokasi untuk memeriksa zona bahaya.
           </div>
         )}
 
-        {!locationLoading && !locationError && locationCheck && (
+        {userLocation && !locationLoading && !locationError && locationCheck && (
           <div className="space-y-3">
             <div className="rounded-[4px] border border-[var(--border-strong)] bg-[var(--bg-elevated)] p-3">
               <div className="flex items-center justify-between gap-2">
@@ -338,18 +390,6 @@ export function SituationPanel({
                   </dd>
                 </div>
 
-                {locationCheck.nearest_shelter && (
-                  <div className="flex items-baseline justify-between gap-2 border-t border-[var(--border-subtle)] pt-1.5">
-                    <dt className="text-[var(--ink-secondary)]">TES Terdekat (Garis Lurus)</dt>
-                    <dd className="font-semibold text-right text-[var(--safe)]">
-                      {locationCheck.nearest_shelter.name} (
-                      <span className="font-telemetry">
-                        {formatDistance(locationCheck.nearest_shelter.distance_m)}
-                      </span>
-                      )
-                    </dd>
-                  </div>
-                )}
               </dl>
             </div>
 

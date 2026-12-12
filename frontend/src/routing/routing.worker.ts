@@ -3,11 +3,14 @@ import type {
   GeoJsonFeatureCollection,
   RoadGraph,
   ShelterItem,
+  ZoneExitPlan,
 } from "../types/models";
 import {
   type CompiledRoadGraph,
   compileRoadGraph,
   computeEvacuationPlan,
+  computeZoneExitPlan,
+  type ZoneExitRouteOptions,
 } from "./dijkstraAStar";
 import { parseActiveHazards } from "./geometry";
 
@@ -22,12 +25,19 @@ export type RoutingWorkerRequest =
       type: "FIND_ROUTE";
       startLat: number;
       startLng: number;
+      maxStartSnapDistanceM?: number;
       shelters: ShelterItem[];
       hazardCollections: (GeoJsonFeatureCollection | null | undefined)[];
       targetShelterId?: string | null;
       previousEdgeIds?: string[];
       closedPoskoEdgeIds?: string[];
       topK?: number;
+    }
+  | {
+      id: number;
+      type: "FIND_ZONE_EXIT";
+      options: ZoneExitRouteOptions;
+      hazardCollections: (GeoJsonFeatureCollection | null | undefined)[];
     };
 
 export type RoutingWorkerResponse =
@@ -43,6 +53,11 @@ export type RoutingWorkerResponse =
       id: number;
       type: "FIND_ROUTE_OK";
       result: EvacuationPlanResponse;
+    }
+  | {
+      id: number;
+      type: "FIND_ZONE_EXIT_OK";
+      result: ZoneExitPlan;
     }
   | {
       id: number;
@@ -77,7 +92,7 @@ workerScope.onmessage = (event: MessageEvent<RoutingWorkerRequest>) => {
       return;
     }
 
-    if (req.type === "FIND_ROUTE") {
+    if (req.type === "FIND_ROUTE" || req.type === "FIND_ZONE_EXIT") {
       if (!compiledGraph) {
         workerScope.postMessage({
           id: req.id,
@@ -86,10 +101,16 @@ workerScope.onmessage = (event: MessageEvent<RoutingWorkerRequest>) => {
         });
         return;
       }
-      const hazards = parseActiveHazards(req.hazardCollections);
+      const hazards = parseActiveHazards(req.hazardCollections, req.type === "FIND_ZONE_EXIT");
+      if (req.type === "FIND_ZONE_EXIT") {
+        const result = computeZoneExitPlan(compiledGraph, hazards, req.options);
+        workerScope.postMessage({ id: req.id, type: "FIND_ZONE_EXIT_OK", result });
+        return;
+      }
       const result = computeEvacuationPlan(compiledGraph, hazards, {
         startLat: req.startLat,
         startLng: req.startLng,
+        maxStartSnapDistanceM: req.maxStartSnapDistanceM,
         shelters: req.shelters,
         targetShelterId: req.targetShelterId,
         previousEdgeIds: req.previousEdgeIds,

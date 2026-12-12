@@ -1,11 +1,11 @@
-FROM rust:1.89-slim-bookworm AS builder
+FROM rust:1-slim-bookworm AS builder
 
 WORKDIR /app
 
-COPY Cargo.toml Cargo.lock* ./
+COPY Cargo.toml Cargo.lock ./
 RUN mkdir -p src \
     && printf 'fn main() {}\n' > src/main.rs \
-    && cargo build --release \
+    && cargo build --locked --release \
     && rm -rf src
 
 COPY src ./src
@@ -13,12 +13,12 @@ COPY migrations ./migrations
 # Refresh timestamps so Cargo rebuilds the real crate instead of reusing the dummy stub
 RUN touch src/main.rs \
     && if [ -f src/lib.rs ]; then touch src/lib.rs; fi \
-    && cargo build --release --bin backend
+    && cargo build --locked --release --bin backend
 
 FROM debian:bookworm-slim AS runtime
 
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends ca-certificates \
+    && apt-get install -y --no-install-recommends ca-certificates curl \
     && rm -rf /var/lib/apt/lists/* \
     && groupadd --system sigap \
     && useradd --system --gid sigap --home-dir /app --create-home --shell /usr/sbin/nologin sigap \
@@ -31,7 +31,7 @@ COPY --from=builder /app/target/release/backend /usr/local/bin/sigap-rute-bff
 
 USER sigap
 
-ENV BIND_ADDR=0.0.0.0:8080
+ENV BIND_ADDR=0.0.0.0:8080 SIGAP_ENV=production
 EXPOSE 8080
 
 ENTRYPOINT ["/usr/local/bin/sigap-rute-bff"]

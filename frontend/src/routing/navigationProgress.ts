@@ -1,4 +1,4 @@
-import type { CandidateShelterRoute, Position } from "../types/models";
+import type { RoutePath, Position } from "../types/models";
 import { haversineDistanceM } from "./geometry";
 
 export interface NavigationFix {
@@ -6,7 +6,7 @@ export interface NavigationFix {
   lng: number;
   accuracy: number;
   match?: {
-    route: CandidateShelterRoute;
+    route: RoutePath;
     progress: ReturnType<typeof navigationProgress>;
   };
 }
@@ -19,7 +19,7 @@ export function isWithinNavigationBounds(
 }
 
 export function navigationProgress(
-  route: Pick<CandidateShelterRoute, "geometry" | "steps">,
+  route: Pick<RoutePath, "geometry" | "steps">,
   position: Position,
   previousAlongRouteM?: number,
 ) {

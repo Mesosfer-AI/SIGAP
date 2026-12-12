@@ -1,0 +1,10 @@
+*
+!package.json
+!bun.lock
+!index.html
+!tsconfig.json
+!vite.config.ts
+!src/
+!public/
+!nginx.conf
+**/.env*

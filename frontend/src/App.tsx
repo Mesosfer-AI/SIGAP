@@ -8,13 +8,11 @@ import {
   fetchRegionPack,
   fetchRegions,
   fetchReports,
-  fetchSimulations,
   flushOutboxReports,
-  getFallbackSimulations,
-  setForcedOffline,
   submitOrQueueReport,
 } from "./api/bffClient";
 import { useVolcanoCatalog } from "./api/volcanoCatalog";
+import { useEvacuationSites } from "./api/evacuationSites";
 import { ActiveNavigationPanel } from "./components/ActiveNavigationPanel";
 import {
   DownloadPackIcon,
@@ -23,12 +21,13 @@ import {
   VolunteerBarrierIcon,
 } from "./components/Icons";
 import { LandingPage } from "./components/LandingPage";
+import { VolcanoOverview } from "./components/VolcanoOverview";
+import { EvacuationSitesPanel, SiteProposalForm } from "./components/EvacuationSitesPanel";
 import {
   OfflinePackPanel,
   type PackDownloadProgress,
 } from "./components/OfflinePackPanel";
 import { PvmbgInfoPanel } from "./components/PvmbgInfoPanel";
-import { SimulatorPanel } from "./components/SimulatorPanel";
 import { SituationPanel } from "./components/SituationPanel";
 import { TopStatusBar } from "./components/TopStatusBar";
 import { VolunteerReportPanel } from "./components/VolunteerReportPanel";
@@ -36,15 +35,18 @@ import {
   db,
   deleteRegionPackOffline,
   getCachedSnapshot,
+  getMeta,
   getRegionPackStatus,
   listOutboxForRegion,
   saveRegionPackOffline,
+  setMeta,
   type OfflinePackStatus,
 } from "./db/database";
 import type { MapTheme } from "./map/basemapStyle";
 import { readCurrentStandalone, usePwaInstall } from "./hooks/usePwaInstall";
 import { useDisasterAlerts } from "./hooks/useDisasterAlerts";
 import { DisasterAlertBanner } from "./components/DisasterAlertBanner";
+import { SnapshotStatusBanner } from "./components/SnapshotStatusBanner";
 import { createPoskoClosureAlert, detectDisasterAlert } from "./utils/disasterAlert";
 import { EvacuationMap } from "./map/EvacuationMap";
 import {
@@ -55,48 +57,55 @@ import { PoskoPanel } from "./posko/PoskoPanel";
 import { readPoskoUpdates, savePoskoUpdates } from "./posko/store";
 import { createPoskoVerifier, poskoGraphId, type PoskoGraphScope, type PoskoUpdate } from "./posko/updates";
 import { routerClient } from "./routing/routerClient";
+import { useCatalogExit } from "./routing/useCatalogExit";
+import { evacuationZones } from "./routing/dijkstraAStar";
 import {
-  PILOT_PRESET_LOCATIONS,
-  type CandidateShelterRoute,
-  type EvacuationPlanResponse,
   type GeoJsonFeatureCollection,
   type LocationCheckResponse,
   type OfficialKrbZones,
   type OutboxReport,
-  type PilotPresetLocation,
   type RegionDefinition,
   type ReportCategory,
   type RoadGraph,
-  type ShelterItem,
-  type SimulationScenario,
   type UnifiedHazardSnapshot,
   type VolunteerReport,
+  type ZoneExitPlan,
+  type ZoneExitRoute,
 } from "./types/models";
 import {
   buildVolunteerHazardCollection,
+  formatDistance,
+  formatCoords,
   mergeVolunteerReports,
 } from "./utils/format";
 import { speakIndonesian, stopSpeech } from "./utils/voice";
+import { getSnapshotFreshness } from "./utils/snapshotFreshness";
 import { isWithinNavigationBounds, navigationProgress, type NavigationFix } from "./routing/navigationProgress";
-import { haversineDistanceM } from "./routing/geometry";
+import { findContainingHazardIds, haversineDistanceM, parseActiveHazards } from "./routing/geometry";
+import {
+  gpsErrorMessage,
+  GPS_ROUTE_MAX_AGE_MS,
+  isRoutableSnapDistance,
+  isUsableGpsFix,
+  MAX_START_SNAP_DISTANCE_M,
+  suggestedEvacuationRegion,
+  type MapCoordinate,
+} from "./routing/evacuationOrigin";
 
 type ActiveScreen = "situation" | "navigate" | "packs" | "info" | "report";
+type EvacuationOrigin = MapCoordinate & {
+  label: string;
+} & ({ source: "gps"; acquiredAt: number } | { source: "manual" });
+type LiveNavigationFix = NavigationFix & { acquiredAt: number };
 const POSKO_PUBLIC_KEY = import.meta.env.VITE_POSKO_PUBLIC_KEY?.trim() ?? "";
 const NO_POSKO_UPDATES: readonly PoskoUpdate[] = [];
+const EMPTY_HAZARD_COLLECTION: GeoJsonFeatureCollection = { type: "FeatureCollection", features: [] };
+const UNAVAILABLE_REGION_GRAPH = "Graf jalan wilayah belum tersedia. Sambungkan aplikasi ke internet dan unduh ulang paket jika pernah memakai versi lama.";
 
-function defaultLocationForRegion(regionId: string): {
-  lat: number;
-  lng: number;
-  label: string;
-} {
-  const preset =
-    PILOT_PRESET_LOCATIONS.find((p) => p.regionId === regionId) ??
-    PILOT_PRESET_LOCATIONS[0];
-  return {
-    lat: preset.lat,
-    lng: preset.lng,
-    label: preset.label,
-  };
+function requireRegionGraph(graph: RoadGraph, regionId: string, availableLocally?: boolean): void {
+  if (graph.region_id !== regionId || availableLocally !== true) {
+    throw new Error(UNAVAILABLE_REGION_GRAPH);
+  }
 }
 
 function readInitialTheme(): MapTheme {
@@ -141,19 +150,39 @@ export function App() {
   const [activeScreen, setActiveScreen] = useState<ActiveScreen>("situation");
   const isNavigating = activeScreen === "navigate";
   const [mobileMapExpanded, setMobileMapExpanded] = useState(false);
-  const [simulatorOpen, setSimulatorOpen] = useState(false);
   const [poskoOpen, setPoskoOpen] = useState(false);
 
   const [browserOnline, setBrowserOnline] = useState<boolean>(() =>
     typeof navigator !== "undefined" ? navigator.onLine !== false : true,
   );
-  const [forcedOfflineState, setForcedOfflineState] = useState(false);
-  const isOffline = forcedOfflineState || !browserOnline;
+  const isOffline = !browserOnline;
   const disasterAlerts = useDisasterAlerts();
-  const volcanoCatalog = useVolcanoCatalog(isOffline);
+  const [catalogVolcanoCode, setCatalogVolcanoCode] = useState<string | null>(null);
+  const volcanoCatalog = useVolcanoCatalog(isOffline, catalogVolcanoCode);
+  const catalogVolcano = volcanoCatalog.catalog?.volcanoes.find((item) => item.code === catalogVolcanoCode);
+  const catalogKrb = volcanoCatalog.hazards.officialKrbZones;
+  const catalogRecommendations = volcanoCatalog.hazards.response?.hazard_polygons;
+  const catalogLat = catalogVolcano?.latitude;
+  const catalogLng = catalogVolcano?.longitude;
+  const catalogMapRegion = useMemo(() => {
+    if (!catalogVolcano || catalogLat == null || catalogLng == null ||
+      !Number.isFinite(catalogLat) || !Number.isFinite(catalogLng)) return null;
+    return {
+      region_id: `catalog:${catalogVolcano.code}`,
+      name: catalogVolcano.name,
+      center_lat: catalogLat,
+      center_lng: catalogLng,
+      bbox: [catalogLng - 0.12, catalogLat - 0.12, catalogLng + 0.12, catalogLat + 0.12] as [number, number, number, number],
+    };
+  }, [catalogVolcano, catalogLat, catalogLng]);
 
   const [regions, setRegions] = useState<RegionDefinition[]>([...FALLBACK_REGIONS]);
   const [selectedRegionId, setSelectedRegionId] = useState<string>("merapi");
+  const evacuationSites = useEvacuationSites(selectedRegionId, isOffline);
+  const [destinationSiteId, setDestinationSiteId] = useState<string | null>(null);
+  const destinationSite = evacuationSites.sites.find((site) => site.id === destinationSiteId);
+  const [reportMode, setReportMode] = useState<"road" | "site">("road");
+  const [sitePin, setSitePin] = useState<MapCoordinate | null>(null);
 
   const [packStatuses, setPackStatuses] = useState<Record<string, OfflinePackStatus>>({});
   const [offlinePmtilesUrls, setOfflinePmtilesUrls] = useState<
@@ -193,19 +222,18 @@ export function App() {
     };
   }, [closedPoskoEdgeIds, roadGraph]);
   const [graphReady, setGraphReady] = useState(false);
+  const routeGraphReady = graphReady && roadGraph?.region_id === selectedRegionId;
   const [graphLoading, setGraphLoading] = useState(false);
-  const [shelters, setShelters] = useState<ShelterItem[]>([]);
 
-  const [snapshot, setSnapshot] = useState<UnifiedHazardSnapshot | null>(null);
+  const [storedSnapshot, setSnapshot] = useState<UnifiedHazardSnapshot | null>(null);
+  const snapshot = storedSnapshot?.region_id === selectedRegionId ? storedSnapshot : null;
+  const hasCurrentHazards = !isOffline && snapshot?.delivery === "current" &&
+    getSnapshotFreshness(snapshot.generated_at) === "recent" && snapshot.volcano_summary.status_level > 0;
   const [krbByRegion, setKrbByRegion] = useState<Record<string, OfficialKrbZones>>({});
   const officialKrbZones = krbByRegion[selectedRegionId];
+  const hasKrbCoverage = Boolean(officialKrbZones?.features.length);
   const [snapshotLoading, setSnapshotLoading] = useState(false);
   const [snapshotError, setSnapshotError] = useState<string | null>(null);
-
-  const [scenarios, setScenarios] = useState<SimulationScenario[]>(() =>
-    getFallbackSimulations("merapi"),
-  );
-  const [activeScenarioIds, setActiveScenarioIds] = useState<string[]>([]);
 
   const [outboxReports, setOutboxReports] = useState<OutboxReport[]>([]);
   const [serverReports, setServerReports] = useState<VolunteerReport[]>([]);
@@ -216,39 +244,43 @@ export function App() {
     message: string;
   } | null>(null);
 
-  const [userLocation, setUserLocation] = useState(() =>
-    defaultLocationForRegion("merapi"),
-  );
-  const [reportPin, setReportPin] = useState(() => {
-    const loc = defaultLocationForRegion("merapi");
-    return { lat: loc.lat, lng: loc.lng };
-  });
+  const [userLocation, setUserLocation] = useState<EvacuationOrigin | null>(null);
+  const [reportPin, setReportPin] = useState<MapCoordinate | null>(null);
+  const [manualLocationPicking, setManualLocationPicking] = useState(false);
+  const [manualLocationPin, setManualLocationPin] = useState<MapCoordinate | null>(null);
 
   const [locationCheck, setLocationCheck] = useState<LocationCheckResponse | null>(null);
   const [locationLoading, setLocationLoading] = useState(false);
   const [locationError, setLocationError] = useState<string | null>(null);
+  const locationCheckIdRef = useRef(0);
   const [gpsError, setGpsError] = useState<string | null>(null);
-  const [navigationFix, setNavigationFix] = useState<NavigationFix | null>(null);
-  const navigationFixRef = useRef<NavigationFix | null>(null);
+  const [gpsSearching, setGpsSearching] = useState(true);
+  const catalogExit = useCatalogExit(
+    showLanding ? undefined : catalogVolcano,
+    volcanoCatalog.hazards,
+    manualLocationPicking || gpsSearching ? null : userLocation,
+    isOffline,
+  );
+  const gpsRequestIdRef = useRef(0);
+  const [navigationFix, setNavigationFix] = useState<LiveNavigationFix | null>(null);
+  const navigationFixRef = useRef<LiveNavigationFix | null>(null);
   const [gpsRerouteRequest, setGpsRerouteRequest] = useState(0);
   const [navigationGpsStatus, setNavigationGpsStatus] = useState<string | null>(null);
 
-  const [evacuationPlan, setEvacuationPlan] = useState<EvacuationPlanResponse | null>(
+  const [evacuationPlan, setEvacuationPlan] = useState<ZoneExitPlan | null>(
     null,
   );
   const routeClosedByPosko = evacuationPlan?.selected?.edgeIds.some((id) => closedPoskoEdgeIds.includes(id));
   const [previousBlockedRoute, setPreviousBlockedRoute] =
-    useState<CandidateShelterRoute | null>(null);
-  const [selectedTargetShelterId, setSelectedTargetShelterId] = useState<string | null>(
-    null,
-  );
+    useState<ZoneExitRoute | null>(null);
   const [routingLoading, setRoutingLoading] = useState(false);
   const [routingError, setRoutingError] = useState<string | null>(null);
   const [voiceEnabled, setVoiceEnabled] = useState(true);
   const voiceEnabledRef = useRef(voiceEnabled);
   voiceEnabledRef.current = voiceEnabled;
 
-  const lastRouteRef = useRef<CandidateShelterRoute | null>(null);
+  const lastRouteRef = useRef<ZoneExitRoute | null>(null);
+  const autoStartedRegionRef = useRef<string | null>(null);
   const routeOriginRef = useRef<Pick<NavigationFix, "lat" | "lng"> | null>(null);
   const routeRequestIdRef = useRef(0);
   const wasNavigatingRef = useRef(false);
@@ -266,6 +298,20 @@ export function App() {
     [regions, selectedRegionId],
   );
   const [minLng, minLat, maxLng, maxLat] = currentRegion.bbox;
+  const suggestedRegion = suggestedEvacuationRegion(userLocation, currentRegion, regions);
+  const originInCoverage = userLocation !== null && isWithinNavigationBounds(userLocation, currentRegion.bbox);
+  const manualLocationError = manualLocationPin && !isWithinNavigationBounds(manualLocationPin, currentRegion.bbox)
+    ? `Pilih titik di dalam cakupan paket ${currentRegion.name}.`
+    : null;
+  const evacuationBlockedReason = manualLocationPicking
+    ? manualLocationError ?? "Konfirmasi atau batalkan pemilihan titik awal."
+    : gpsSearching
+      ? "Mencari lokasi perangkat."
+      : !userLocation
+        ? "Titik awal evakuasi belum tersedia. Gunakan GPS atau pilih titik di peta."
+        : !originInCoverage
+          ? `Posisi Anda di luar cakupan paket ${currentRegion.name}. Pilih wilayah yang sesuai.`
+          : null;
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
@@ -275,16 +321,6 @@ export function App() {
       // Ignore storage persistence errors.
     }
   }, [theme]);
-
-  useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
-        setSimulatorOpen(false);
-      }
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, []);
 
   const refreshAllPackStatuses = useCallback(
     async (regionList: readonly RegionDefinition[]) => {
@@ -348,9 +384,7 @@ export function App() {
   useEffect(() => {
     const handleOnline = () => {
       setBrowserOnline(true);
-      if (!forcedOfflineState) {
-        void handleFlushOutbox(selectedRegionId);
-      }
+      void handleFlushOutbox(selectedRegionId);
     };
     const handleOffline = () => {
       setBrowserOnline(false);
@@ -361,24 +395,21 @@ export function App() {
       window.removeEventListener("online", handleOnline);
       window.removeEventListener("offline", handleOffline);
     };
-  }, [forcedOfflineState, handleFlushOutbox, selectedRegionId]);
+  }, [handleFlushOutbox, selectedRegionId]);
 
   useEffect(() => {
     let cancelled = false;
-    void refreshAllPackStatuses(FALLBACK_REGIONS);
-
-    if (!isOffline) {
-      fetchRegions()
-        .then((list) => {
-          if (!cancelled && list.length > 0) {
-            setRegions(list);
-            void refreshAllPackStatuses(list);
-          }
-        })
-        .catch(() => {
-          // Keep fallback region definitions.
-        });
-    }
+    const loadRegions = async () => {
+      const key = "available-routing-regions";
+      const cached = await getMeta<RegionDefinition[]>(key).catch(() => null);
+      const list = isOffline ? cached : await fetchRegions().catch(() => cached);
+      if (cancelled) return;
+      const available = list?.length ? list : [...FALLBACK_REGIONS];
+      setRegions(available);
+      void refreshAllPackStatuses(available);
+      if (!isOffline && list?.length) await setMeta(key, list).catch(() => undefined);
+    };
+    void loadRegions();
 
     return () => {
       cancelled = true;
@@ -412,11 +443,10 @@ export function App() {
 
       if (isRegionChange) {
         try {
-          const [tileRec, graphRec, cachedShelters, cachedSnap, localOutbox] =
+          const [tileRec, graphRec, cachedSnap, localOutbox] =
             await Promise.all([
               db.vectorTiles.get(regionId),
               db.roadGraphs.get(regionId),
-              db.shelters.where("region_id").equals(regionId).toArray(),
               getCachedSnapshot(regionId),
               listOutboxForRegion(regionId),
             ]);
@@ -433,9 +463,9 @@ export function App() {
           }
 
           setSnapshot(cachedSnap ?? null);
-          setShelters(cachedShelters);
 
-          if (graphRec?.graph) {
+          if (graphRec?.graph && graphRec.graph.region_id === regionId &&
+            graphRec.graph_available_locally === true) {
             setRoadGraph(graphRec.graph);
             await routerClient.loadGraph(graphRec.graph);
             if (regionLoadSeqRef.current !== seq) {
@@ -453,7 +483,6 @@ export function App() {
           // Proceed to online fetch when IndexedDB is empty or restricted.
         }
 
-        setScenarios(getFallbackSimulations(regionId));
       }
 
       if (offlineNow) {
@@ -487,16 +516,6 @@ export function App() {
           }
         });
 
-      const simTask = fetchSimulations(regionId)
-        .then((list) => {
-          if (regionLoadSeqRef.current === seq && list.length > 0) {
-            setScenarios(list);
-          }
-        })
-        .catch(() => {
-          // Keep deterministic fallback simulations.
-        });
-
       const reportsTask = fetchReports(regionId)
         .then((remote) => {
           if (regionLoadSeqRef.current === seq) {
@@ -525,7 +544,7 @@ export function App() {
               if (hasGraphReady || regionLoadSeqRef.current !== seq) {
                 return;
               }
-              setShelters(manifest.shelters);
+              requireRegionGraph(manifest.road_graph_sample, regionId, manifest.graph_available_locally);
               setRoadGraph(manifest.road_graph_sample);
               await routerClient.loadGraph(manifest.road_graph_sample);
               if (regionLoadSeqRef.current === seq) {
@@ -542,7 +561,7 @@ export function App() {
               }
             });
 
-      await Promise.all([snapshotTask, simTask, reportsTask, packTask]);
+      await Promise.all([snapshotTask, reportsTask, packTask]);
       await refreshAllPackStatuses(regionsRef.current);
     },
     [refreshAllPackStatuses],
@@ -550,6 +569,36 @@ export function App() {
 
   useEffect(() => {
     void loadRegionData(selectedRegionId, isOffline);
+  }, [selectedRegionId, isOffline]);
+
+  useEffect(() => {
+    if (isOffline) return;
+    const regionId = selectedRegionId;
+    let active = true;
+    let refreshing = false;
+    const refresh = async () => {
+      if (document.visibilityState === "hidden" || refreshing) return;
+      refreshing = true;
+      try {
+        const fresh = await fetchHazardSnapshot(regionId);
+        if (active && fresh.region_id === regionId) {
+          setSnapshot((previous) => previous?.region_id === regionId &&
+            Date.parse(previous.generated_at) > Date.parse(fresh.generated_at) ? previous : fresh);
+          setSnapshotError(null);
+        }
+      } catch {
+        if (active) setSnapshotError("Gagal memperbarui snapshot bahaya.");
+      } finally {
+        refreshing = false;
+      }
+    };
+    const intervalId = window.setInterval(() => void refresh(), 60_000);
+    document.addEventListener("visibilitychange", refresh);
+    return () => {
+      active = false;
+      window.clearInterval(intervalId);
+      document.removeEventListener("visibilitychange", refresh);
+    };
   }, [selectedRegionId, isOffline]);
 
   useEffect(() => {
@@ -600,12 +649,10 @@ export function App() {
   }, [poskoScope, poskoScopeKey, disasterAlerts, currentRegion.name, isOffline]);
 
   useEffect(() => {
-    const activeScenarios = scenarios.filter((s) => activeScenarioIds.includes(s.scenario_id));
     const detected = detectDisasterAlert({
       regionName: currentRegion.name,
       snapshot,
       locationCheck,
-      activeScenarios,
       isOffline,
     });
     if (detected) {
@@ -615,22 +662,45 @@ export function App() {
     currentRegion.name,
     snapshot,
     locationCheck,
-    scenarios,
-    activeScenarioIds,
     isOffline,
     disasterAlerts.notifyDisaster,
   ]);
 
   const combinedHazardCollection = useMemo<GeoJsonFeatureCollection>(() => {
     const baseFeatures = snapshot?.hazard_polygons.features ?? [];
-    const simFeatures = scenarios
-      .filter((s) => activeScenarioIds.includes(s.scenario_id))
-      .flatMap((s) => s.hazard_polygons.features);
     return {
       type: "FeatureCollection",
-      features: [...baseFeatures, ...(officialKrbZones?.features ?? []), ...simFeatures],
+      features: [...baseFeatures, ...(officialKrbZones?.features ?? [])],
     };
-  }, [snapshot, officialKrbZones, scenarios, activeScenarioIds]);
+  }, [snapshot, officialKrbZones]);
+
+  const mappedEvacuationZones = useMemo(
+    () => evacuationZones(parseActiveHazards([combinedHazardCollection], true)),
+    [combinedHazardCollection],
+  );
+  const zonesRef = useRef(mappedEvacuationZones);
+  zonesRef.current = catalogVolcano ? catalogExit.hazards : mappedEvacuationZones;
+  const originInsideZone = userLocation !== null &&
+    findContainingHazardIds(userLocation.lat, userLocation.lng, mappedEvacuationZones).length > 0;
+
+  useEffect(() => {
+    if (!originInsideZone) {
+      autoStartedRegionRef.current = null;
+      return;
+    }
+    if (showLanding || catalogVolcano || activeScreen !== "situation" || evacuationBlockedReason ||
+      !routeGraphReady || !hasKrbCoverage || poskoHydrating ||
+      autoStartedRegionRef.current === selectedRegionId) return;
+    if (userLocation?.source === "gps" && Date.now() - userLocation.acquiredAt >= GPS_ROUTE_MAX_AGE_MS) return;
+    autoStartedRegionRef.current = selectedRegionId;
+    setDestinationSiteId(null);
+    setEvacuationPlan(null);
+    setPreviousBlockedRoute(null);
+    setRoutingError(null);
+    lastRouteRef.current = null;
+    setActiveScreen("navigate");
+  }, [originInsideZone, showLanding, catalogVolcano, activeScreen, evacuationBlockedReason, routeGraphReady,
+    hasKrbCoverage, poskoHydrating, selectedRegionId, userLocation]);
 
   const mergedVolunteerMarkers = useMemo(
     () => mergeVolunteerReports(outboxReports, serverReports, selectedRegionId),
@@ -642,64 +712,72 @@ export function App() {
     [mergedVolunteerMarkers],
   );
 
-  const effectiveSnapshotForCheck = useMemo<UnifiedHazardSnapshot | null>(() => {
-    if (!snapshot && combinedHazardCollection.features.length === 0) {
-      return null;
-    }
-    if (!snapshot) {
-      return {
-        snapshot_id: "local-sim",
-        region_id: selectedRegionId,
-        generated_at: new Date().toISOString(),
-        source: "simulation",
-        volcano_summary: {
-          ga_code: currentRegion.volcano_code,
-          smithsonian_id: currentRegion.smithsonian_id,
-          name: currentRegion.name,
-          status_level: 3,
-          status_label: "Simulasi Aktif",
-          vona_color: null,
-          last_var_noticenumber: null,
-          official_recommendations: [],
-        },
-        hazard_polygons: combinedHazardCollection,
-        advisories_and_press: { press_releases: [], visual_cameras: [] },
-      };
-    }
-    return {
-      ...snapshot,
-      hazard_polygons: combinedHazardCollection,
-    };
-  }, [snapshot, combinedHazardCollection, selectedRegionId, currentRegion]);
-
   const runLocationCheck = useCallback(async () => {
-    setLocationLoading(true);
+    const requestId = ++locationCheckIdRef.current;
+    setLocationCheck(null);
     setLocationError(null);
+    if (!userLocation || !originInCoverage) {
+      setLocationLoading(false);
+      return;
+    }
+    setLocationLoading(true);
     try {
       const result = await checkLocation(
         userLocation.lat,
         userLocation.lng,
-        effectiveSnapshotForCheck,
-        shelters,
+        snapshot,
+        undefined,
         officialKrbZones,
       );
-      setLocationCheck(result);
+      if (locationCheckIdRef.current === requestId) setLocationCheck(result);
     } catch (err) {
+      if (locationCheckIdRef.current !== requestId) return;
       setLocationError(
         err instanceof Error ? err.message : "Gagal memeriksa lokasi.",
       );
-      setLocationCheck(null);
     } finally {
-      setLocationLoading(false);
+      if (locationCheckIdRef.current === requestId) setLocationLoading(false);
     }
-  }, [userLocation.lat, userLocation.lng, effectiveSnapshotForCheck, shelters, officialKrbZones]);
+  }, [userLocation, originInCoverage, snapshot, officialKrbZones]);
 
   useEffect(() => {
     void runLocationCheck();
+    return () => {
+      locationCheckIdRef.current += 1;
+    };
   }, [runLocationCheck]);
 
   useEffect(() => {
-    if (!isNavigating) return;
+    if (showLanding || activeScreen !== "situation" || manualLocationPicking || gpsSearching ||
+      userLocation?.source !== "gps" || !navigator.geolocation) return;
+    let active = true;
+    const watchId = navigator.geolocation.watchPosition(({ coords, timestamp }) => {
+      if (!active || document.visibilityState === "hidden" || !isUsableGpsFix(coords)) return;
+      const { latitude: lat, longitude: lng } = coords;
+      const currentZones = zonesRef.current;
+      setUserLocation((previous) => {
+        if (previous?.source !== "gps" || timestamp <= previous.acquiredAt) return previous;
+        const zoneBefore = findContainingHazardIds(previous.lat, previous.lng, currentZones).length > 0;
+        const zoneNow = findContainingHazardIds(lat, lng, currentZones).length > 0;
+        if (zoneBefore === zoneNow && haversineDistanceM(previous.lat, previous.lng, lat, lng) < 35) {
+          return timestamp - previous.acquiredAt >= GPS_ROUTE_MAX_AGE_MS / 2
+            ? { ...previous, acquiredAt: timestamp }
+            : previous;
+        }
+        return { ...previous, lat, lng, acquiredAt: timestamp };
+      });
+    }, undefined, { enableHighAccuracy: true, maximumAge: 0 });
+    return () => {
+      active = false;
+      navigator.geolocation.clearWatch(watchId);
+    };
+  }, [showLanding, activeScreen, manualLocationPicking, gpsSearching, userLocation?.source]);
+
+  useEffect(() => {
+    if (!isNavigating) {
+      setNavigationGpsStatus(null);
+      return;
+    }
     setNavigationGpsStatus("Mencari posisi GPS…");
     if (!navigator.geolocation) {
       setNavigationGpsStatus("GPS tidak tersedia di browser ini.");
@@ -707,10 +785,10 @@ export function App() {
     }
     const bounds = [minLng, minLat, maxLng, maxLat] as const;
     let active = true;
-    const watchId = navigator.geolocation.watchPosition(({ coords }) => {
+    const watchId = navigator.geolocation.watchPosition(({ coords, timestamp }) => {
       if (!active) return;
       const { latitude: lat, longitude: lng, accuracy } = coords;
-      if (![lat, lng, accuracy].every(Number.isFinite) || Math.abs(lat) > 90 || Math.abs(lng) > 180 || accuracy < 0 || accuracy > 60) {
+      if (!isUsableGpsFix(coords)) {
         setNavigationGpsStatus("Sinyal GPS kurang akurat. Peta memakai posisi terakhir yang tersedia.");
         return;
       }
@@ -719,12 +797,15 @@ export function App() {
       const route = lastRouteRef.current;
       const previousProgress = previous?.match?.route === route ? previous?.match?.progress.positionAlongRouteM : undefined;
       const match = route ? { route, progress: navigationProgress(route, [lng, lat], previousProgress) } : undefined;
-      const fix = { lat, lng, accuracy, match };
+      const fix = { lat, lng, accuracy, match, acquiredAt: timestamp };
       navigationFixRef.current = fix;
       setNavigationFix(fix);
 
       const inBounds = isWithinNavigationBounds(fix, bounds);
-      if (!previous || isWithinNavigationBounds(previous, bounds) !== inBounds) {
+      const isInsideZone = findContainingHazardIds(lat, lng, zonesRef.current).length > 0;
+      const wasInsideZone = previous &&
+        findContainingHazardIds(previous.lat, previous.lng, zonesRef.current).length > 0;
+      if (!previous || isWithinNavigationBounds(previous, bounds) !== inBounds || isInsideZone !== wasInsideZone) {
         setGpsRerouteRequest((request) => request + 1);
         return;
       }
@@ -744,14 +825,21 @@ export function App() {
       routeOriginRef.current = null;
       setNavigationFix(null);
     };
-  }, [isNavigating, minLng, minLat, maxLng, maxLat]);
+  }, [isNavigating, userLocation?.source, minLng, minLat, maxLng, maxLat]);
 
   useEffect(() => {
     if (activeScreen !== "navigate") {
       wasNavigatingRef.current = false;
       return;
     }
-    if (!graphReady || shelters.length === 0) {
+    if (!routeGraphReady || !hasKrbCoverage) {
+      return;
+    }
+    if (destinationSiteId && (!destinationSite || !hasCurrentHazards)) {
+      stopSpeech();
+      setEvacuationPlan(null);
+      lastRouteRef.current = null;
+      setRoutingLoading(false);
       return;
     }
     if (poskoHydrating) {
@@ -759,7 +847,7 @@ export function App() {
       return;
     }
     const position = navigationFixRef.current ?? userLocation;
-    if (!isWithinNavigationBounds(position, [minLng, minLat, maxLng, maxLat])) {
+    if (!position || !isWithinNavigationBounds(position, [minLng, minLat, maxLng, maxLat])) {
       stopSpeech();
       setRoutingLoading(false);
       return;
@@ -777,29 +865,40 @@ export function App() {
     setRoutingError(null);
 
     routerClient
-      .findRoute({
+      .findZoneExit({
         startLat: position.lat,
         startLng: position.lng,
-        shelters,
-        hazardCollections: [combinedHazardCollection, volunteerHazardCollection],
-        targetShelterId: selectedTargetShelterId,
+        maxStartSnapDistanceM: MAX_START_SNAP_DISTANCE_M,
+        bounds: [minLng, minLat, maxLng, maxLat],
+        site: destinationSite,
         previousEdgeIds: prevRoute?.edgeIds,
         closedPoskoEdgeIds,
-        topK: 3,
-      })
+      }, [combinedHazardCollection, volunteerHazardCollection])
       .then((plan) => {
         if (routeRequestIdRef.current !== reqId) {
           return;
         }
+        if (!isRoutableSnapDistance(plan.startSnapDistanceM)) {
+          setEvacuationPlan(null);
+          setPreviousBlockedRoute(null);
+          lastRouteRef.current = null;
+          setRoutingError("Titik awal terlalu jauh dari jalan yang terpetakan. Perbarui lokasi atau pilih titik di peta.");
+          return;
+        }
         setEvacuationPlan(plan);
+        if (!plan.selected) {
+          setPreviousBlockedRoute(null);
+          lastRouteRef.current = null;
+          return;
+        }
         if (plan.rerouteReason && prevRoute) {
           setPreviousBlockedRoute(prevRoute);
           if (voiceEnabledRef.current && plan.selected) {
             speakIndonesian(
-              `Perhatian. Pengalihan jalur otomatis. ${plan.rerouteReason}. Ikuti jalur aman menuju ${plan.selected.shelter.name}.`,
+              `Perhatian. ${plan.rerouteReason}`,
             );
           }
-        } else if (isInitialEntry) {
+        } else if (isInitialEntry || !prevRoute) {
           setPreviousBlockedRoute(null);
           if (voiceEnabledRef.current && plan.selected) {
             const firstStep =
@@ -809,7 +908,7 @@ export function App() {
                 : plan.selected.steps[0];
             if (firstStep) {
               speakIndonesian(
-                `Evakuasi dimulai menuju ${plan.selected.shelter.name}. ${firstStep.instruction}.`,
+                `${destinationSite ? "Rute ke akses pos tersedia." : "Rute keluar zona tersedia."} ${firstStep.instruction}. Ikuti arahan petugas.`,
               );
             }
           }
@@ -820,6 +919,8 @@ export function App() {
         if (routeRequestIdRef.current !== reqId) {
           return;
         }
+        setEvacuationPlan(null);
+        lastRouteRef.current = null;
         setRoutingError(
           err instanceof Error
             ? err.message
@@ -839,113 +940,156 @@ export function App() {
     };
   }, [
     activeScreen,
-    graphReady,
-    userLocation.lat,
-    userLocation.lng,
+    routeGraphReady,
+    hasKrbCoverage,
+    hasCurrentHazards,
+    destinationSiteId,
+    destinationSite,
+    userLocation,
     minLng,
     minLat,
     maxLng,
     maxLat,
     gpsRerouteRequest,
-    shelters,
     combinedHazardCollection,
     volunteerHazardCollection,
     closedPoskoEdgeIds,
     poskoHydrating,
-    selectedTargetShelterId,
   ]);
 
   const handleSelectRegion = (nextRegionId: string) => {
+    if (catalogVolcanoCode) {
+      handleCancelManualLocation();
+      setCatalogVolcanoCode(null);
+      setActiveScreen("situation");
+    }
     if (nextRegionId === selectedRegionId) {
       return;
     }
     stopSpeech();
+    regionLoadSeqRef.current += 1;
     setSelectedRegionId(nextRegionId);
-    setActiveScenarioIds([]);
-    setSelectedTargetShelterId(null);
+    setDestinationSiteId(null);
+    setSitePin(null);
     setEvacuationPlan(null);
     setPreviousBlockedRoute(null);
     lastRouteRef.current = null;
-    const defaultLoc = defaultLocationForRegion(nextRegionId);
-    setUserLocation(defaultLoc);
-    setReportPin({ lat: defaultLoc.lat, lng: defaultLoc.lng });
+    setManualLocationPicking(false);
+    setManualLocationPin(null);
+    setReportPin(null);
     if (activeScreen === "navigate") {
       setActiveScreen("situation");
     }
   };
 
-  const handleSelectPreset = (preset: PilotPresetLocation) => {
-    setGpsError(null);
-    navigationFixRef.current = null;
-    setNavigationFix(null);
-    if (preset.regionId !== selectedRegionId) {
-      stopSpeech();
-      setSelectedRegionId(preset.regionId);
-      setActiveScenarioIds([]);
-      setSelectedTargetShelterId(null);
-      setEvacuationPlan(null);
-      setPreviousBlockedRoute(null);
-      lastRouteRef.current = null;
+  const handleSelectCatalogVolcano = (code: string) => {
+    const region = regions.find((item) => item.volcano_code === code);
+    if (region) {
+      handleSelectRegion(region.region_id);
+      setActiveScreen("situation");
+      return;
     }
-    setUserLocation({
-      lat: preset.lat,
-      lng: preset.lng,
-      label: preset.label,
-    });
-    setReportPin({ lat: preset.lat, lng: preset.lng });
+    setCatalogVolcanoCode(code);
+    handleCancelManualLocation();
+    setActiveScreen("situation");
   };
 
-  const handleUseGps = () => {
+  const handleUseGps = useCallback(() => {
+    const requestId = ++gpsRequestIdRef.current;
     setGpsError(null);
+    setGpsSearching(true);
+    setUserLocation((previous) => previous?.source === "gps" ? null : previous);
     if (typeof navigator === "undefined" || !navigator.geolocation) {
-      setGpsError(
-        "Geolocation tidak tersedia di browser ini. Gunakan preset posisi pilot.",
-      );
+      setGpsSearching(false);
+      setGpsError("GPS tidak tersedia di browser ini. Pilih titik di peta.");
       return;
     }
     navigator.geolocation.getCurrentPosition(
       (position) => {
+        if (gpsRequestIdRef.current !== requestId) return;
+        setGpsSearching(false);
+        if (!isUsableGpsFix(position.coords)) {
+          setGpsError("Lokasi GPS kurang akurat. Coba GPS lagi atau pilih titik di peta.");
+          return;
+        }
         setUserLocation({
           lat: position.coords.latitude,
           lng: position.coords.longitude,
           label: "GPS Perangkat",
-        });
-        setReportPin({
-          lat: position.coords.latitude,
-          lng: position.coords.longitude,
+          source: "gps",
+          acquiredAt: position.timestamp,
         });
       },
-      () => {
-        setGpsError(
-          "Izin lokasi ditolak atau sinyal GPS lemah di dalam ruangan. Gunakan preset posisi pilot.",
-        );
+      (error) => {
+        if (gpsRequestIdRef.current !== requestId) return;
+        setGpsSearching(false);
+        setGpsError(gpsErrorMessage(error.code));
       },
-      { enableHighAccuracy: true, timeout: 6000 },
+      { enableHighAccuracy: true, maximumAge: 0, timeout: 10_000 },
     );
+  }, []);
+
+  useEffect(() => {
+    const timer = window.setTimeout(handleUseGps, 0);
+    return () => {
+      window.clearTimeout(timer);
+      gpsRequestIdRef.current += 1;
+    };
+  }, [handleUseGps]);
+
+  const handleBeginManualLocation = () => {
+    gpsRequestIdRef.current += 1;
+    setGpsSearching(false);
+    setManualLocationPin(null);
+    setManualLocationPicking(true);
   };
 
-  const handleStartEvacuation = async () => {
-    setSelectedTargetShelterId(null);
+  const handleCancelManualLocation = () => {
+    setManualLocationPin(null);
+    setManualLocationPicking(false);
+  };
+
+  const handleConfirmManualLocation = () => {
+    if (!manualLocationPin || (!catalogVolcano && !isWithinNavigationBounds(manualLocationPin, currentRegion.bbox))) return;
+    setUserLocation({ ...manualLocationPin, label: "Titik pilihan di peta", source: "manual" });
+    setGpsError(null);
+    handleCancelManualLocation();
+  };
+
+  const handleStartEvacuation = async (siteId: string | null = null) => {
+    if (catalogVolcano) return;
+    if (evacuationBlockedReason) {
+      setActiveScreen("situation");
+      return;
+    }
+    if (!isNavigating && userLocation?.source === "gps" &&
+      Date.now() - userLocation.acquiredAt >= GPS_ROUTE_MAX_AGE_MS) {
+      setActiveScreen("situation");
+      handleUseGps();
+      return;
+    }
+    if (siteId && (!hasCurrentHazards ||
+      !evacuationSites.sites.some((site) => site.id === siteId && Date.parse(site.valid_until) > Date.now()))) return;
+    autoStartedRegionRef.current = selectedRegionId;
+    setDestinationSiteId(siteId);
     setEvacuationPlan(null);
     setPreviousBlockedRoute(null);
     setRoutingError(null);
     lastRouteRef.current = null;
     setActiveScreen("navigate");
 
-    if (!graphReady && isOffline) {
-      setRoutingError(
-        "Graf jalan wilayah ini belum tersimpan di perangkat. Unduh paket offline saat sinyal tersedia.",
-      );
+    if (!routeGraphReady && isOffline) {
+      setRoutingError(UNAVAILABLE_REGION_GRAPH);
       return;
     }
 
-    if (!graphReady && !isOffline) {
+    if ((!routeGraphReady || !hasKrbCoverage) && !graphLoading && !isOffline) {
       const regionLoadSeq = regionLoadSeqRef.current;
       setGraphLoading(true);
       try {
         const manifest = await fetchRegionPack(selectedRegionId);
         if (regionLoadSeqRef.current !== regionLoadSeq) return;
-        setShelters(manifest.shelters);
+        requireRegionGraph(manifest.road_graph_sample, selectedRegionId, manifest.graph_available_locally);
         setRoadGraph(manifest.road_graph_sample);
         const krbZones = manifest.official_krb_zones;
         if (krbZones) {
@@ -967,34 +1111,34 @@ export function App() {
     }
   };
 
-  const handleSelectShelterOnMap = (shelter: ShelterItem) => {
-    setSelectedTargetShelterId(shelter.shelter_id);
-    setPreviousBlockedRoute(null);
-    setActiveScreen("navigate");
-  };
-
-  const handleSelectAlternativeShelter = (shelterId: string) => {
-    setPreviousBlockedRoute(null);
-    setSelectedTargetShelterId(shelterId || null);
-  };
-
   const handleEndNavigation = () => {
     stopSpeech();
     routeRequestIdRef.current += 1;
+    const lastFix = navigationFixRef.current;
+    if (lastFix && Date.now() - lastFix.acquiredAt < GPS_ROUTE_MAX_AGE_MS) {
+      setUserLocation({
+        source: "gps",
+        label: "GPS Perangkat",
+        lat: lastFix.lat,
+        lng: lastFix.lng,
+        acquiredAt: lastFix.acquiredAt,
+      });
+    }
     setRoutingLoading(false);
     setRoutingError(null);
+    setDestinationSiteId(null);
     setActiveScreen("situation");
     setEvacuationPlan(null);
     setPreviousBlockedRoute(null);
-    setSelectedTargetShelterId(null);
     lastRouteRef.current = null;
   };
 
   const handleDownloadPack = async (region: RegionDefinition) => {
+    const regionLoadSeq = regionLoadSeqRef.current;
     setPackError(null);
     setDownloadProgress({
       regionId: region.region_id,
-      stage: "Mengunduh manifest, graf OSM & 15 TES...",
+      stage: "Mengunduh daftar aset dan graf jalan OSM...",
       loadedBytes: 0,
       totalBytes: region.pmtiles_bytes + region.graph_bytes,
       percent: 5,
@@ -1002,6 +1146,7 @@ export function App() {
 
     try {
       const manifest = await fetchRegionPack(region.region_id);
+      requireRegionGraph(manifest.road_graph_sample, region.region_id, manifest.graph_available_locally);
 
       setDownloadProgress({
         regionId: region.region_id,
@@ -1052,13 +1197,12 @@ export function App() {
 
       const freshSnap = await fetchHazardSnapshot(region.region_id).catch(() => null);
 
-      if (region.region_id === selectedRegionId) {
-        setShelters(manifest.shelters);
+      if (region.region_id === selectedRegionId && regionLoadSeqRef.current === regionLoadSeq) {
         setRoadGraph(manifest.road_graph_sample);
         await routerClient.loadGraph(manifest.road_graph_sample);
-        setGraphReady(true);
-        if (freshSnap) {
-          setSnapshot(freshSnap);
+        if (regionLoadSeqRef.current === regionLoadSeq) {
+          setGraphReady(true);
+          if (freshSnap) setSnapshot(freshSnap);
         }
       }
 
@@ -1105,6 +1249,10 @@ export function App() {
     category: ReportCategory,
     note: string,
   ): Promise<boolean> => {
+    if (!reportPin || !isWithinNavigationBounds(reportPin, currentRegion.bbox)) {
+      setReportFeedback({ kind: "error", message: "Pilih titik laporan di dalam wilayah yang aktif." });
+      return false;
+    }
     setReportSubmitting(true);
     setReportFeedback(null);
     try {
@@ -1143,7 +1291,7 @@ export function App() {
       await reloadReportsForRegion(selectedRegionId, isOffline);
       setReportFeedback({
         kind: "success",
-        message: "Blokir lokal dihapus. Mesin routing menghitung ulang jalur aman.",
+        message: "Blokir lokal dihapus. Aplikasi menghitung ulang rute evakuasi.",
       });
     } catch {
       setReportFeedback({
@@ -1153,45 +1301,27 @@ export function App() {
     }
   };
 
-  const handleToggleForcedOffline = () => {
-    const next = !forcedOfflineState;
-    setForcedOffline(next);
-    setForcedOfflineState(next);
-    if (!next && browserOnline) {
-      void handleFlushOutbox(selectedRegionId);
-    }
-  };
-
-  const handleToggleScenario = (scenarioId: string) => {
-    setActiveScenarioIds((prev) =>
-      prev.includes(scenarioId)
-        ? prev.filter((id) => id !== scenarioId)
-        : [...prev, scenarioId],
-    );
-  };
-
-  const handleResetSimulations = () => {
-    setActiveScenarioIds([]);
-    setForcedOffline(false);
-    setForcedOfflineState(false);
-    setPreviousBlockedRoute(null);
-    if (browserOnline) {
-      void loadRegionData(selectedRegionId, false);
-    }
-  };
-
   const pmtilesUrl = isOffline ? offlinePmtilesUrls[selectedRegionId] ?? null : null;
   const livePosition = isNavigating && navigationFix
     ? { ...navigationFix, label: "GPS Perangkat" }
     : userLocation;
-  const outsideRouteCoverage = !isWithinNavigationBounds(livePosition, currentRegion.bbox);
-  const navigationError = outsideRouteCoverage
-    ? `Posisi Anda di luar cakupan paket ${currentRegion.name}. Pilih wilayah yang sesuai.`
-    : routingError ?? (!graphLoading && !graphReady
-    ? "Graf jalan wilayah ini belum tersedia. Buka paket offline untuk memeriksa unduhan."
-    : !graphLoading && graphReady && shelters.length === 0
-      ? "Belum ada titik evakuasi untuk wilayah ini."
-      : null);
+  const outsideRouteCoverage = livePosition !== null && !isWithinNavigationBounds(livePosition, currentRegion.bbox);
+  let navigationError = routingError;
+  if (!livePosition) {
+    navigationError = evacuationBlockedReason;
+  } else if (outsideRouteCoverage) {
+    navigationError = `Posisi Anda di luar cakupan paket ${currentRegion.name}. Pilih wilayah yang sesuai.`;
+  } else if (destinationSiteId && !destinationSite) {
+    navigationError = "Status pos ini tidak dapat dikonfirmasi. Pilih rute keluar zona atau kembali ke daftar pos.";
+  } else if (destinationSiteId && !hasCurrentHazards) {
+    navigationError = "Data bahaya terbaru belum bisa dikonfirmasi. Cari rute keluar zona dengan data yang tersedia.";
+  } else if (!navigationError && !graphLoading) {
+    if (!routeGraphReady) {
+      navigationError = UNAVAILABLE_REGION_GRAPH;
+    } else if (!hasKrbCoverage) {
+      navigationError = "Data zona bahaya KRB belum tersedia. Perbarui paket wilayah sebelum mencari rute.";
+    }
+  }
   const navigationPlan = !routingLoading && !navigationError && !routeClosedByPosko && !poskoHydrating
     ? evacuationPlan : null;
 
@@ -1236,6 +1366,9 @@ export function App() {
         regions={regions}
         selectedRegionId={selectedRegionId}
         onSelectRegion={handleSelectRegion}
+        catalog={volcanoCatalog.catalog?.volcanoes ?? []}
+        selectedVolcanoCode={catalogVolcano?.code ?? null}
+        onSelectVolcano={handleSelectCatalogVolcano}
         pwaInstall={pwaInstall}
         disasterAlerts={disasterAlerts}
         onStartEvacuation={() => {
@@ -1244,6 +1377,7 @@ export function App() {
         }}
         onEnterApp={(initialScreen) => {
           if (initialScreen) {
+            if (initialScreen !== "situation") setCatalogVolcanoCode(null);
             setActiveScreen(initialScreen);
           }
           setShowLanding(false);
@@ -1259,19 +1393,18 @@ export function App() {
           regions={regions}
           selectedRegionId={selectedRegionId}
           onSelectRegion={handleSelectRegion}
+          catalog={volcanoCatalog.catalog?.volcanoes ?? []}
+          selectedVolcanoCode={catalogVolcano?.code ?? null}
+          onSelectVolcano={handleSelectCatalogVolcano}
           isOffline={isOffline}
-          forcedOffline={forcedOfflineState}
-          snapshotUpdatedAt={snapshot?.generated_at ?? null}
+          snapshotUpdatedAt={catalogVolcano ? volcanoCatalog.catalog?.fetched_at ?? null : snapshot?.generated_at ?? null}
           theme={theme}
           onToggleTheme={toggleTheme}
-          simulatorOpen={simulatorOpen}
-          activeSimulationCount={activeScenarioIds.length}
-          onToggleSimulator={() => setSimulatorOpen((prev) => !prev)}
           onOpenPosko={() => setPoskoOpen(true)}
           onOpenLanding={() => setShowLanding(true)}
         />
       )}
-      {disasterAlerts.activeAlert && (
+      {!catalogVolcano && disasterAlerts.activeAlert && (
         <DisasterAlertBanner
           alert={disasterAlerts.activeAlert}
           onEvacuate={() => {
@@ -1281,6 +1414,13 @@ export function App() {
           onDismiss={disasterAlerts.dismissAlert}
         />
       )}
+      {!catalogVolcano && <SnapshotStatusBanner
+        snapshotUpdatedAt={snapshot?.generated_at ?? null}
+        statusLevel={snapshot?.volcano_summary.status_level}
+        isCached={snapshot?.delivery !== "current"}
+        isLoading={snapshotLoading}
+        isOffline={isOffline}
+      />}
 
       <main className="relative flex flex-1 min-h-0 flex-col lg:flex-row-reverse overflow-hidden">
         <div
@@ -1292,7 +1432,38 @@ export function App() {
                 : "h-[40dvh] min-h-[210px] shrink-0"
           } lg:h-full lg:flex-1`}
         >
-          <EvacuationMap
+          {catalogVolcano ? (catalogMapRegion ? (
+            <EvacuationMap
+              key="catalog-overview"
+              region={catalogMapRegion}
+              summitName={catalogVolcano.name}
+              overviewOnly
+              overviewZonesLoading={volcanoCatalog.hazards.loading}
+              theme={theme}
+              pmtilesUrl={null}
+              isOffline={isOffline}
+              navigationActive={false}
+              followGps={false}
+              volcanoSummary={null}
+              userLocation={userLocation}
+              hazardCollection={catalogKrb ?? EMPTY_HAZARD_COLLECTION}
+              overviewRecommendationZones={catalogRecommendations}
+              poskoClosedLines={EMPTY_HAZARD_COLLECTION}
+              volunteerHazards={EMPTY_HAZARD_COLLECTION}
+              volunteerMarkers={[]}
+              activeRoute={catalogExit.route}
+              previousBlockedRoute={null}
+              roadGraph={null}
+              isReportPinMode={false}
+              reportPin={null}
+              onPickReportCoordinate={() => {}}
+              manualLocationPicking={manualLocationPicking}
+              manualLocationPin={manualLocationPin}
+              onPickManualLocation={(lat, lng) => setManualLocationPin({ lat, lng })}
+            />
+          ) : (
+            <p className="m-auto p-4 text-sm">Koordinat peta belum tersedia dari MAGMA.</p>
+          )) : <EvacuationMap
             theme={theme}
             region={currentRegion}
             pmtilesUrl={pmtilesUrl}
@@ -1300,8 +1471,6 @@ export function App() {
             navigationActive={isNavigating}
             followGps={isNavigating && Boolean(navigationFix)}
             volcanoSummary={snapshot?.volcano_summary ?? null}
-            shelters={shelters}
-            selectedShelterId={(isNavigating ? navigationPlan : evacuationPlan)?.selected?.shelter.shelter_id ?? null}
             userLocation={livePosition}
             hazardCollection={combinedHazardCollection}
             poskoClosedLines={poskoClosedLines}
@@ -1315,10 +1484,16 @@ export function App() {
             }
             roadGraph={roadGraph}
             isReportPinMode={activeScreen === "report"}
-            reportPin={reportPin}
-            onPickReportCoordinate={(lat, lng) => setReportPin({ lat, lng })}
-            onSelectShelter={handleSelectShelterOnMap}
-          />
+            reportPin={reportMode === "site" ? sitePin : reportPin}
+            reportPinLabel={reportMode === "site" ? "Pin usulan pos" : undefined}
+            onPickReportCoordinate={(lat, lng) => {
+              if (reportMode === "site") setSitePin({ lat, lng });
+              else setReportPin({ lat, lng });
+            }}
+            manualLocationPicking={activeScreen === "situation" && manualLocationPicking}
+            manualLocationPin={manualLocationPin}
+            onPickManualLocation={(lat, lng) => setManualLocationPin({ lat, lng })}
+          />}
         </div>
 
         <div className={isNavigating ? "hidden" : "flex min-h-0 flex-1 flex-col border-t-2 border-[var(--border-strong)] bg-[var(--bg-canvas)] lg:w-[420px] lg:flex-none lg:border-t-0 lg:border-r-2"}>
@@ -1336,7 +1511,51 @@ export function App() {
           </div>
 
           <div className="order-1 min-h-0 flex-1 overflow-y-auto lg:order-2">
-            {activeScreen === "situation" && (
+            {catalogVolcano && <VolcanoOverview
+              volcano={catalogVolcano}
+              fetchedAt={volcanoCatalog.catalog?.fetched_at ?? null}
+              cached={isOffline || Boolean(volcanoCatalog.error)}
+              onRefresh={volcanoCatalog.refresh}
+              loading={volcanoCatalog.loading}
+              error={volcanoCatalog.error}
+              isOffline={isOffline}
+              zones={volcanoCatalog.hazards}
+            >
+              <section className="space-y-2 rounded-md border border-[var(--border-strong)] bg-[var(--bg-surface)] p-4 text-sm" aria-label="Rute keluar zona">
+                <h3 className="font-bold">Rute keluar zona</h3>
+                <p role="status">{manualLocationPicking
+                  ? manualLocationPin ? formatCoords(manualLocationPin.lat, manualLocationPin.lng) : "Ketuk titik awal di peta."
+                  : gpsSearching ? "Mencari lokasi perangkat…" : catalogExit.message}</p>
+                {!manualLocationPicking && gpsError && <p className="text-xs">{gpsError}</p>}
+                {catalogExit.route && (
+                  <>
+                    <p className="font-bold">{formatDistance(catalogExit.route.distanceM)} menuju titik keluar</p>
+                    <p className="text-xs">Perkiraan berdasarkan jalan OpenStreetMap dan zona yang dipetakan. Kondisi jalan belum diverifikasi di lapangan. Ikuti arahan petugas.</p>
+                    <details>
+                      <summary className="cursor-pointer py-2 font-bold">Petunjuk arah</summary>
+                      <ol className="list-decimal space-y-2 pl-5">
+                        {catalogExit.route.steps.map((step, index) => (
+                          <li key={index}>{step.instruction} · {formatDistance(step.distanceM)}</li>
+                        ))}
+                      </ol>
+                    </details>
+                  </>
+                )}
+                <div className="flex flex-wrap gap-2 [&>button]:min-h-11 [&>button]:rounded [&>button]:border [&>button]:px-3 [&>button]:text-xs [&>button]:font-bold [&>button:disabled]:opacity-50">
+                  {manualLocationPicking ? <>
+                    <button type="button" disabled={!manualLocationPin} onClick={handleConfirmManualLocation}>Konfirmasi Titik</button>
+                    <button type="button" onClick={handleCancelManualLocation}>Batal</button>
+                  </> : <>
+                    <button type="button" disabled={gpsSearching} onClick={handleUseGps}>Gunakan GPS</button>
+                    <button type="button" onClick={handleBeginManualLocation}>Pilih Titik di Peta</button>
+                    {catalogExit.canRetry && (
+                      <button type="button" onClick={catalogExit.retry}>Cari ulang</button>
+                    )}
+                  </>}
+                </div>
+              </section>
+            </VolcanoOverview>}
+            {!catalogVolcano && activeScreen === "situation" && (
               <SituationPanel
                 region={currentRegion}
                 snapshot={snapshot}
@@ -1346,19 +1565,39 @@ export function App() {
                   combinedHazardCollection.features.length +
                   volunteerHazardCollection.features.length
                 }
-                activeSimulationCount={activeScenarioIds.length}
-                packStatus={packStatuses[selectedRegionId] ?? null}
-                graphReady={graphReady}
+                      packStatus={packStatuses[selectedRegionId] ?? null}
+                graphReady={routeGraphReady}
                 graphLoading={graphLoading}
                 userLocation={userLocation}
                 locationCheck={locationCheck}
                 locationLoading={locationLoading}
                 locationError={locationError}
                 gpsError={gpsError}
+                gpsSearching={gpsSearching}
+                evacuationBlockedReason={evacuationBlockedReason}
+                evacuationSites={
+                  <EvacuationSitesPanel
+                    sites={evacuationSites.sites}
+                    status={evacuationSites.status}
+                    disabled={Boolean(evacuationBlockedReason) || graphLoading}
+                    hasCurrentHazards={hasCurrentHazards}
+                    onSelect={(id) => void handleStartEvacuation(id)}
+                  />
+                }
+                manualLocationPicking={manualLocationPicking}
+                manualLocationPin={manualLocationPin}
+                manualLocationError={manualLocationError}
+                onBeginManualLocation={handleBeginManualLocation}
+                onConfirmManualLocation={handleConfirmManualLocation}
+                onCancelManualLocation={handleCancelManualLocation}
+                suggestedRegionName={suggestedRegion?.name}
+                onSelectSuggestedRegion={suggestedRegion ? () => handleSelectRegion(suggestedRegion.region_id) : undefined}
                 isOffline={isOffline}
                 onStartEvacuation={() => void handleStartEvacuation()}
-                onUseGps={handleUseGps}
-                onSelectPreset={handleSelectPreset}
+                onUseGps={() => {
+                  handleCancelManualLocation();
+                  handleUseGps();
+                }}
                 onRecheckLocation={() => void runLocationCheck()}
                 onOpenOfflinePacks={() => setActiveScreen("packs")}
                 onRetrySnapshot={() => void loadRegionData(selectedRegionId, isOffline)}
@@ -1393,32 +1632,50 @@ export function App() {
                   loading: volcanoCatalog.loading,
                   error: volcanoCatalog.error,
                   onRefresh: volcanoCatalog.refresh,
-                  onOpenPack: (regionId) => {
-                    handleSelectRegion(regionId);
-                    setActiveScreen("packs");
-                  },
+                  onOpenVolcano: handleSelectCatalogVolcano,
                 }}
               />
             )}
 
             {activeScreen === "report" && (
-              <VolunteerReportPanel
-                regionId={selectedRegionId}
-                isOffline={isOffline}
-                userLocation={userLocation}
-                reportPin={reportPin}
-                outboxReports={outboxReports}
-                serverReports={serverReports}
-                submitting={reportSubmitting}
-                syncing={reportSyncing}
-                feedback={reportFeedback}
-                onUseCurrentLocationForPin={() =>
-                  setReportPin({ lat: userLocation.lat, lng: userLocation.lng })
-                }
-                onSubmitReport={handleSubmitReport}
-                onSyncNow={() => void handleFlushOutbox(selectedRegionId)}
-                onDeleteLocalReport={(id) => void handleDeleteLocalReport(id)}
-              />
+              <>
+                <div className="flex gap-2 p-4 pb-0" role="group" aria-label="Jenis laporan">
+                  {(["road", "site"] as const).map((mode) => (
+                    <button
+                      key={mode}
+                      type="button"
+                      aria-pressed={reportMode === mode}
+                      onClick={() => setReportMode(mode)}
+                      className="min-h-[44px] rounded border border-[var(--border-strong)] px-3 text-xs font-bold aria-pressed:bg-[var(--ink-primary)] aria-pressed:text-[var(--bg-surface)]"
+                    >
+                      {mode === "road" ? "Hambatan Jalan" : "Usulkan Pos"}
+                    </button>
+                  ))}
+                </div>
+                {reportMode === "site" ? (
+                  <div className="p-4">
+                    <SiteProposalForm key={selectedRegionId} regionId={selectedRegionId} pin={sitePin} offline={isOffline} />
+                  </div>
+                ) : (
+                  <VolunteerReportPanel
+                    regionId={selectedRegionId}
+                    isOffline={isOffline}
+                    userLocation={userLocation}
+                    reportPin={reportPin}
+                    outboxReports={outboxReports}
+                    serverReports={serverReports}
+                    submitting={reportSubmitting}
+                    syncing={reportSyncing}
+                    feedback={reportFeedback}
+                    onUseCurrentLocationForPin={() =>
+                      setReportPin(userLocation && originInCoverage ? { lat: userLocation.lat, lng: userLocation.lng } : null)
+                    }
+                    onSubmitReport={handleSubmitReport}
+                    onSyncNow={() => void handleFlushOutbox(selectedRegionId)}
+                    onDeleteLocalReport={(id) => void handleDeleteLocalReport(id)}
+                  />
+                )}
+              </>
             )}
           </div>
 
@@ -1431,8 +1688,10 @@ export function App() {
                 key={item.label}
                 type="button"
                 onClick={() => {
+                  if (item.id !== "situation") handleCancelManualLocation();
+                  if (item.id !== "situation") setCatalogVolcanoCode(null);
                   setActiveScreen(item.id);
-                  if (item.id === "report") {
+                  if (item.id === "report" && !reportPin && userLocation && originInCoverage) {
                     setReportPin({ lat: userLocation.lat, lng: userLocation.lng });
                   }
                 }}
@@ -1458,46 +1717,34 @@ export function App() {
             gpsStatus={navigationGpsStatus}
             routingLoading={!outsideRouteCoverage && (graphLoading || routingLoading || poskoHydrating || Boolean(routeClosedByPosko && !routingError))}
             routingError={navigationError}
+            destinationSiteName={destinationSite?.name}
+            onSearchZoneExit={destinationSiteId ? () => void handleStartEvacuation() : undefined}
             voiceEnabled={voiceEnabled}
-            activeSimulationCount={activeScenarioIds.length}
-            selectedTargetShelterId={selectedTargetShelterId}
-            onToggleVoice={() => {
+              onToggleVoice={() => {
               setVoiceEnabled((prev) => {
                 if (prev) stopSpeech();
                 return !prev;
               });
             }}
             onSpeakInstruction={speakIndonesian}
-            onSelectAlternativeShelter={handleSelectAlternativeShelter}
             onOpenReportFromNav={() => {
               stopSpeech();
-              setReportPin({ lat: livePosition.lat, lng: livePosition.lng });
+              setReportMode("road");
+              setReportPin(livePosition && !outsideRouteCoverage ? { lat: livePosition.lat, lng: livePosition.lng } : null);
               setActiveScreen("report");
             }}
             onEndNavigation={handleEndNavigation}
             onOpenOfflinePacks={() => setActiveScreen("packs")}
-            onOpenSimulator={() => setSimulatorOpen(true)}
             onOpenPosko={() => setPoskoOpen(true)}
-            onSelectPreset={handleSelectPreset}
-            onResetSimulations={handleResetSimulations}
           />
         )}
       </main>
 
-      <SimulatorPanel
-        open={simulatorOpen}
-        scenarios={scenarios}
-        activeScenarioIds={activeScenarioIds}
-        forcedOffline={forcedOfflineState}
-        userLocation={userLocation}
-        onClose={() => setSimulatorOpen(false)}
-        onToggleScenario={handleToggleScenario}
-        onToggleForcedOffline={handleToggleForcedOffline}
-        onSelectPreset={handleSelectPreset}
-        onResetAll={handleResetSimulations}
-      />
       {poskoOpen && (
         <PoskoPanel
+          regionId={selectedRegionId}
+          isOffline={isOffline}
+          onSitesChanged={evacuationSites.reload}
           configured={Boolean(POSKO_PUBLIC_KEY)}
           graphId={poskoScope?.graphId}
           updates={poskoUpdates}

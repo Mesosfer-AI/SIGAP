@@ -15,8 +15,8 @@ use crate::core::state::AppState;
 use crate::hazard::edge_blocking::{classify_edges, verified_report_features};
 use crate::hazard::geometry::is_in_indonesia_bbox;
 use crate::hazard::krb::official_krb_zones;
-use crate::hazard::snapshot::{road_graph_for_region_in_dir, simulation_scenarios};
-use crate::models::region::{EdgeBlock, EdgeBlockResponse, EdgeBlockSummary, SimulationScenario};
+use crate::hazard::snapshot::{find_region_in_dir, load_road_graph_with_source};
+use crate::models::region::{EdgeBlock, EdgeBlockResponse, EdgeBlockSummary};
 use crate::models::report::VolunteerReport;
 use crate::models::snapshot::{LocationCheckResponse, RoutingAction, UnifiedHazardSnapshot};
 
@@ -99,8 +99,13 @@ pub async fn get_snapshot(
 
     // Verified report blocks must also show on the map (FR-06); the merge touches only the
     // returned copy, never the cached snapshot.
-    let reports = verified_reports_or_empty(&state, &region).await;
+    let reports = state.pg.list_reports(&region).await?;
     merge_verified_report_features(&mut snapshot.hazard_polygons, &reports);
+    let delivery = if state.snapshot_is_current(&snapshot) {
+        "current"
+    } else {
+        "cached"
+    };
 
     Ok((
         StatusCode::OK,
@@ -108,45 +113,15 @@ pub async fn get_snapshot(
             CACHE_CONTROL,
             HeaderValue::from_static(SNAPSHOT_CACHE_CONTROL),
         )],
-        Json(snapshot),
+        Json(SnapshotDelivery { snapshot, delivery }),
     ))
 }
 
-/// List deterministic disaster simulation presets for a pilot volcanic region.
-///
-/// Returns jury-demo simulation scenarios stamped with `is_simulated: true` (FR-08) so
-/// clients can distinguish synthetic drill polygons from live MAGMA observations.
-#[utoipa::path(
-    get,
-    path = "/bff/v1/hazards/simulations",
-    tag = "Geohazards & Location",
-    params(RegionQuery),
-    responses(
-        (
-            status = 200,
-            description = "Deterministic jury-demo simulation presets stamped `is_simulated: true` (FR-08).",
-            body = Vec<SimulationScenario>
-        ),
-        (
-            status = 400,
-            description = "Invalid request because the `region` query parameter is empty.",
-            body = ErrorResponse
-        ),
-        (
-            status = 404,
-            description = "Requested pilot region is not supported.",
-            body = ErrorResponse
-        ),
-    )
-)]
-pub async fn get_simulations(
-    Query(query): Query<RegionQuery>,
-) -> AppResult<Json<Vec<SimulationScenario>>> {
-    let region = resolve_region(query.region.as_deref())?;
-    let scenarios = simulation_scenarios(&region)
-        .ok_or_else(|| AppError::NotFound(format!("unsupported region: {region}")))?;
-
-    Ok(Json(scenarios))
+#[derive(serde::Serialize)]
+struct SnapshotDelivery {
+    #[serde(flatten)]
+    snapshot: crate::models::snapshot::UnifiedHazardSnapshot,
+    delivery: &'static str,
 }
 
 /// Map active hazard polygons onto the region's road graph edges (FR-03).
@@ -191,6 +166,7 @@ pub async fn get_simulations(
             description = "Upstream MAGMA service error while building the hazard snapshot.",
             body = ErrorResponse
         ),
+        (status = 503, description = "Production road graph is unavailable", body = ErrorResponse),
     )
 )]
 pub async fn get_edge_blocks(
@@ -198,11 +174,28 @@ pub async fn get_edge_blocks(
     Query(query): Query<RegionQuery>,
 ) -> AppResult<impl IntoResponse> {
     let region = resolve_region(query.region.as_deref())?;
+    if find_region_in_dir(&region, &state.config.pack_dir).is_none() {
+        return Err(AppError::NotFound(format!("unsupported region: {region}")));
+    }
+    let (graph, graph_available_locally) =
+        load_road_graph_with_source(&region, &state.config.pack_dir);
+    if !graph_available_locally {
+        return Err(AppError::ServiceUnavailable(format!(
+            "road graph unavailable for {region}"
+        )));
+    }
+
     let mut snapshot = state.get_or_build_snapshot(&region).await?;
+
+    if !state.snapshot_is_current(&snapshot) {
+        return Err(AppError::ServiceUnavailable(
+            "current MAGMA hazard data is unavailable".to_owned(),
+        ));
+    }
 
     // Verified volunteer road-block reports become HARD_BLOCK hazards (FR-03); unverified ones
     // stay non-blocking.
-    let reports = verified_reports_or_empty(&state, &region).await;
+    let reports = state.pg.list_reports(&region).await?;
     merge_verified_report_features(&mut snapshot.hazard_polygons, &reports);
 
     if let Some(zones) = official_krb_zones(&region, &state.config.pack_dir) {
@@ -216,7 +209,6 @@ pub async fn get_edge_blocks(
             features.extend(krb_features.iter().cloned());
         }
     }
-    let graph = road_graph_for_region_in_dir(&region, &state.config.pack_dir);
     let edges = classify_edges(&graph, &snapshot.hazard_polygons);
 
     Ok((
@@ -233,21 +225,6 @@ pub async fn get_edge_blocks(
             edges,
         }),
     ))
-}
-
-// Storage failures degrade to no volunteer hazards, never a 5xx.
-async fn verified_reports_or_empty(state: &AppState, region: &str) -> Vec<VolunteerReport> {
-    match state.pg.list_reports(region).await {
-        Ok(reports) => reports,
-        Err(err) => {
-            tracing::warn!(
-                region_id = %region,
-                error = %err,
-                "failed to load volunteer reports; continuing without them"
-            );
-            Vec::new()
-        }
-    }
 }
 
 // Appends verified-report features to the snapshot FeatureCollection in place.
@@ -361,15 +338,6 @@ fn validate_indonesia_coords(lat: f64, lng: f64) -> AppResult<()> {
 
 #[cfg(test)]
 mod tests {
-    use axum::{
-        Router,
-        body::{Body, to_bytes},
-        routing::get,
-    };
-    use http::Request;
-    use serde_json::Value;
-    use tower::ServiceExt;
-
     use super::*;
 
     #[test]
@@ -431,79 +399,5 @@ mod tests {
             assert!(msg.contains("-11.5..=6.5"));
             assert!(msg.contains("94.5..=141.5"));
         }
-    }
-
-    #[tokio::test]
-    async fn get_simulations_route_handles_default_region_semeru_and_errors() {
-        let app = Router::new().route("/bff/v1/hazards/simulations", get(get_simulations));
-
-        let resp = app
-            .clone()
-            .oneshot(
-                Request::builder()
-                    .uri("/bff/v1/hazards/simulations")
-                    .body(Body::empty())
-                    .unwrap(),
-            )
-            .await
-            .unwrap();
-        assert_eq!(resp.status(), StatusCode::OK);
-        let bytes = to_bytes(resp.into_body(), usize::MAX).await.unwrap();
-        let scenarios: Vec<SimulationScenario> = serde_json::from_slice(&bytes).unwrap();
-        assert_eq!(scenarios.len(), 3);
-        assert!(
-            scenarios
-                .iter()
-                .all(|s| s.region_id == "merapi" && s.is_simulated)
-        );
-
-        let resp = app
-            .clone()
-            .oneshot(
-                Request::builder()
-                    .uri("/bff/v1/hazards/simulations?region=SEMERU")
-                    .body(Body::empty())
-                    .unwrap(),
-            )
-            .await
-            .unwrap();
-        assert_eq!(resp.status(), StatusCode::OK);
-        let bytes = to_bytes(resp.into_body(), usize::MAX).await.unwrap();
-        let scenarios: Vec<SimulationScenario> = serde_json::from_slice(&bytes).unwrap();
-        assert_eq!(scenarios.len(), 3);
-        assert!(
-            scenarios
-                .iter()
-                .all(|s| s.region_id == "semeru" && s.is_simulated)
-        );
-
-        let resp = app
-            .clone()
-            .oneshot(
-                Request::builder()
-                    .uri("/bff/v1/hazards/simulations?region=")
-                    .body(Body::empty())
-                    .unwrap(),
-            )
-            .await
-            .unwrap();
-        assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
-        let bytes = to_bytes(resp.into_body(), usize::MAX).await.unwrap();
-        let body: Value = serde_json::from_slice(&bytes).unwrap();
-        assert_eq!(body["code"], "BAD_REQUEST");
-
-        let resp = app
-            .oneshot(
-                Request::builder()
-                    .uri("/bff/v1/hazards/simulations?region=unknown")
-                    .body(Body::empty())
-                    .unwrap(),
-            )
-            .await
-            .unwrap();
-        assert_eq!(resp.status(), StatusCode::NOT_FOUND);
-        let bytes = to_bytes(resp.into_body(), usize::MAX).await.unwrap();
-        let body: Value = serde_json::from_slice(&bytes).unwrap();
-        assert_eq!(body["code"], "NOT_FOUND");
     }
 }

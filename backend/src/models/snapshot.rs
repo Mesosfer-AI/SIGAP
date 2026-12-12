@@ -30,9 +30,12 @@ pub struct VolcanoSummary {
     pub ga_code: String,
     pub smithsonian_id: Option<i64>,
     pub name: String,
+    /// PVMBG activity level (1–4), or 0 if no level is available.
     pub status_level: i32,
     pub status_label: String,
     pub vona_color: Option<String>,
+    /// Identifier of the notice supplying the aviation color, when present.
+    pub vona_notice_id: Option<String>,
     pub last_var_noticenumber: Option<String>,
     pub official_recommendations: Vec<String>,
 }
@@ -74,6 +77,8 @@ pub struct UnifiedHazardSnapshot {
     pub region_id: String,
     pub generated_at: DateTime<Utc>,
     pub source: String,
+    #[serde(default)]
+    pub uses_reported_inputs: bool,
     pub volcano_summary: VolcanoSummary,
     /// RFC 7946 GeoJSON FeatureCollection of active hazard polygons.
     #[schema(value_type = Object)]

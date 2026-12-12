@@ -1,7 +1,7 @@
 import type { UseDisasterAlertsResult } from "../hooks/useDisasterAlerts";
 import type { UsePwaInstallResult } from "../hooks/usePwaInstall";
 import type { MapTheme } from "../map/basemapStyle";
-import type { RegionDefinition } from "../types/models";
+import { VolcanoSelector, type VolcanoSelectorProps } from "./VolcanoSelector";
 import { formatBytes } from "../utils/format";
 import { DisasterAlertBanner } from "./DisasterAlertBanner";
 import {
@@ -12,51 +12,39 @@ import {
   InfoFeedIcon,
   LayersIcon,
   RouteSafeIcon,
-  ShelterIcon,
   ThemeModeIcon,
   VolcanoIcon,
   VolunteerBarrierIcon,
 } from "./Icons";
 
-export interface LandingPageProps {
+export interface LandingPageProps extends VolcanoSelectorProps {
   theme: MapTheme;
   onToggleTheme: () => void;
   isOffline: boolean;
-  regions: RegionDefinition[];
-  selectedRegionId: string;
-  onSelectRegion: (regionId: string) => void;
   onEnterApp: (initialScreen?: "situation" | "packs" | "info" | "report") => void;
   pwaInstall: UsePwaInstallResult;
   disasterAlerts: UseDisasterAlertsResult;
   onStartEvacuation: () => void;
 }
 
-function getRegionShortName(region: RegionDefinition): string {
-  if (region.region_id === "merapi") {
-    return "G. Merapi";
-  }
-  if (region.region_id === "semeru") {
-    return "G. Semeru";
-  }
-  return region.name;
-}
-
 export function LandingPage({
   theme,
   onToggleTheme,
   isOffline,
-  regions,
-  selectedRegionId,
-  onSelectRegion,
   onEnterApp,
   pwaInstall,
   disasterAlerts,
   onStartEvacuation,
+  ...selectorProps
 }: LandingPageProps) {
   const { isInstalled, installing, isIos, installOutcome, promptInstall } = pwaInstall;
 
-  const selectedRegion =
-    regions.find((region) => region.region_id === selectedRegionId) ?? regions[0] ?? null;
+  const selectedVolcano = selectorProps.catalog.find((item) => item.code === selectorProps.selectedVolcanoCode);
+  const selectedRegion = selectedVolcano ? null : selectorProps.regions.find(
+    (region) => region.region_id === selectorProps.selectedRegionId,
+  );
+  const latitude = selectedVolcano?.latitude ?? selectedRegion?.center_lat;
+  const longitude = selectedVolcano?.longitude ?? selectedRegion?.center_lng;
 
   const showInstallNote = !isInstalled && installOutcome === "manual";
 
@@ -131,7 +119,7 @@ export function LandingPage({
         </div>
       </header>
 
-      {disasterAlerts.activeAlert && (
+      {!selectedVolcano && disasterAlerts.activeAlert && (
         <DisasterAlertBanner
           alert={disasterAlerts.activeAlert}
           onEvacuate={() => {
@@ -158,13 +146,11 @@ export function LandingPage({
                 id="landing-hero-heading"
                 className="text-2xl sm:text-4xl font-extrabold tracking-tight leading-tight text-[var(--ink-primary)]"
               >
-                Rute Evakuasi Gunung Api Tanpa Bergantung Sinyal Seluler
+                Rute Evakuasi Gunung Api
               </h1>
               <p className="max-w-xl text-sm sm:text-base leading-relaxed text-[var(--ink-secondary)]">
-                SIGAP-Rute menghitung rute evakuasi teraman menuju Titik Evakuasi Sementara (TES)
-                untuk kawasan G. Merapi dan G. Semeru. Seluruh kalkulasi rute berjalan lokal di
-                perangkat dengan memadukan zona resmi KRB MAGMA Indonesia (PVMBG), sebaran abu
-                vulkanik VONA, dan pembaruan Posko lapangan.
+                Pilih gunung dan buka peta. Jika posisi Anda berada di dalam zona yang dipetakan,
+                SIGAP-Rute otomatis mencari jalan keluar berdasarkan data zona dan jalan yang tersedia.
               </p>
             </div>
 
@@ -222,7 +208,7 @@ export function LandingPage({
             <div className="flex items-center justify-between gap-3 border-b border-[var(--border-subtle)] pb-3.5">
               <div className="space-y-0.5">
                 <p className="text-[11px] font-extrabold uppercase tracking-wider text-[var(--ink-secondary)]">
-                  Kawasan Pilot Aktif
+                  Cakupan Peta Evakuasi
                 </p>
                 <h2 className="text-base font-extrabold text-[var(--ink-primary)]">
                   Pilih Gunung Api
@@ -232,45 +218,21 @@ export function LandingPage({
                 aria-hidden="true"
                 className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--safe)]"
               >
-                <ShelterIcon size={18} />
+                <VolcanoIcon size={18} />
               </span>
             </div>
 
-            <div className="grid grid-cols-2 gap-3" role="group" aria-label="Pilih kawasan gunung api">
-              {regions.map((region) => {
-                const active = region.region_id === (selectedRegion?.region_id ?? selectedRegionId);
-                return (
-                  <button
-                    key={region.region_id}
-                    type="button"
-                    onClick={() => onSelectRegion(region.region_id)}
-                    aria-pressed={active}
-                    className={`min-h-[44px] rounded-[4px] border-2 px-3.5 py-2.5 space-y-0.5 text-left transition-colors duration-150 ${
-                      active
-                        ? "border-[var(--safe)] bg-[var(--safe-bg)] text-[var(--safe)]"
-                        : "border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--ink-primary)] hover:border-[var(--border-strong)]"
-                    }`}
-                  >
-                    <span className="block text-xs sm:text-sm font-extrabold">
-                      {getRegionShortName(region)}
-                    </span>
-                    <span className="block font-telemetry text-[11px] opacity-90">
-                      {region.volcano_code} · {region.shelters_count} TES
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
+            <VolcanoSelector {...selectorProps} />
 
             <div className="grid grid-cols-2 gap-3">
               <div className="flex min-h-[88px] flex-col justify-between gap-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-3.5">
                 <p className="text-[11px] font-bold text-[var(--ink-secondary)]">
-                  Titik Evakuasi (TES)
+                  Tujuan Rute
                 </p>
                 <p className="font-telemetry text-base font-extrabold leading-snug text-[var(--ink-primary)]">
-                  {selectedRegion ? `${selectedRegion.shelters_count} TES` : "15 TES"}
+                  Titik keluar zona
                 </p>
-                <p className="text-[11px] text-[var(--ink-secondary)]">Per kawasan tervalidasi</p>
+                <p className="text-[11px] text-[var(--ink-secondary)]">Berdasarkan peta dan graf jalan</p>
               </div>
 
               <div className="flex min-h-[88px] flex-col justify-between gap-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-3.5">
@@ -278,9 +240,9 @@ export function LandingPage({
                   Komputasi Rute Lokal
                 </p>
                 <p className="font-telemetry text-base font-extrabold leading-snug text-[var(--ink-primary)]">
-                  &lt; 50 ms
+                  Di perangkat
                 </p>
-                <p className="text-[11px] text-[var(--ink-secondary)]">Web Worker A*/Dijkstra</p>
+                <p className="text-[11px] text-[var(--ink-secondary)]">Pencarian rute Dijkstra</p>
               </div>
 
               <div className="flex min-h-[88px] flex-col justify-between gap-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-3.5">
@@ -288,12 +250,12 @@ export function LandingPage({
                   Penyimpanan Offline
                 </p>
                 <p className="font-telemetry text-base font-extrabold leading-snug text-[var(--ink-primary)]">
-                  IndexedDB
+                  {selectedRegion ? "IndexedDB" : "Perlu internet"}
                 </p>
                 <p className="text-[11px] text-[var(--ink-secondary)]">
-                  {selectedRegion
+                  {selectedRegion && selectedRegion.pmtiles_bytes > 0 && selectedRegion.graph_bytes > 0
                     ? formatBytes(selectedRegion.pmtiles_bytes + selectedRegion.graph_bytes)
-                    : "PMTiles + Graf Jalan"}
+                    : selectedRegion ? "PMTiles + Graf Jalan" : "Pencarian rute online"}
                 </p>
               </div>
 
@@ -302,12 +264,12 @@ export function LandingPage({
                   Koordinat Pusat
                 </p>
                 <p className="font-telemetry text-sm font-extrabold leading-snug text-[var(--ink-primary)]">
-                  {selectedRegion
-                    ? `${selectedRegion.center_lat.toFixed(3)}, ${selectedRegion.center_lng.toFixed(3)}`
-                    : "-7.540, 110.446"}
+                  {latitude != null && longitude != null
+                    ? `${latitude.toFixed(3)}, ${longitude.toFixed(3)}`
+                    : "Belum tersedia"}
                 </p>
                 <p className="text-[11px] text-[var(--ink-secondary)]">
-                  {selectedRegion ? `Versi ${selectedRegion.version}` : "Siap Offline"}
+                  {selectedRegion ? `Versi ${selectedRegion.version}` : selectedVolcano?.name}
                 </p>
               </div>
             </div>
@@ -409,10 +371,10 @@ export function LandingPage({
             <article className="rounded-[6px] border border-[var(--border-strong)] bg-[var(--bg-surface)] p-5 space-y-2.5">
               <div className="flex items-center gap-2.5 text-[var(--ink-primary)]">
                 <RouteSafeIcon size={18} />
-                <h3 className="text-sm font-extrabold">Rute Alternatif Top-3 TES</h3>
+                <h3 className="text-sm font-extrabold">Rute Keluar Zona</h3>
               </div>
               <p className="text-xs leading-relaxed text-[var(--ink-secondary)]">
-                Menghitung hingga 3 pilihan Titik Evakuasi Sementara teraman beserta panduan belok demi belok suara bahasa Indonesia.
+                Memilih titik keluar yang terjangkau lewat graf jalan, dengan panduan suara berbahasa Indonesia.
               </p>
             </article>
 
@@ -446,7 +408,7 @@ export function LandingPage({
               SIGAP-Rute · Instrumen Navigasi Evakuasi Vulkanik Offline-First
             </p>
             <p className="text-[11px] text-[var(--ink-secondary)]">
-              Menggunakan data resmi MAGMA Indonesia (PVMBG) dan titik TES tervalidasi BPBD.
+              Menggunakan data MAGMA Indonesia (PVMBG) dan graf jalan OpenStreetMap. Ikuti arahan petugas saat evakuasi.
             </p>
           </div>
 

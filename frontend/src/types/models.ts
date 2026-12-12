@@ -36,6 +36,7 @@ export interface VolcanoSummary {
   status_level: number;
   status_label: string;
   vona_color: string | null;
+  vona_notice_id?: string | null;
   last_var_noticenumber: string | null;
   official_recommendations: string[];
 }
@@ -125,6 +126,8 @@ export interface UnifiedHazardSnapshot {
   region_id: string;
   generated_at: string;
   source: string;
+  uses_reported_inputs?: boolean;
+  delivery?: "current" | "cached";
   volcano_summary: VolcanoSummary;
   hazard_polygons: GeoJsonFeatureCollection;
   advisories_and_press: AdvisoriesAndPress;
@@ -204,6 +207,13 @@ export interface VolcanoCatalog {
   volcanoes: VolcanoCatalogItem[];
 }
 
+export interface VolcanoCatalogHazards {
+  hazard_polygons: GeoJsonFeatureCollection;
+  official_krb_zones: OfficialKrbZones | null;
+  recommendation_issued_at: string | null;
+  recommendation_status: "available" | "no_boundary" | "unavailable";
+}
+
 export interface ShelterItem {
   shelter_id: string;
   region_id: string;
@@ -251,6 +261,7 @@ export interface RegionPackManifest {
   bbox: [number, number, number, number];
   pmtiles_url: string;
   pmtiles_available_locally: boolean;
+  graph_available_locally?: boolean;
   shelters: ShelterItem[];
   road_graph_sample: RoadGraph;
   official_krb_zones?: OfficialKrbZones;
@@ -343,6 +354,7 @@ export interface RoadGraphRecord {
   region_id: string;
   version: string;
   graph: RoadGraph;
+  graph_available_locally?: boolean;
   saved_at: string;
 }
 
@@ -382,8 +394,7 @@ export interface RouteStep {
   traversesSoftPenalty: boolean;
 }
 
-export interface CandidateShelterRoute {
-  shelter: ShelterItem;
+export interface RoutePath {
   targetNodeId: number;
   distanceM: number;
   etaSeconds: number;
@@ -400,6 +411,36 @@ export interface CandidateShelterRoute {
   steps: RouteStep[];
 }
 
+export interface CandidateShelterRoute extends RoutePath {
+  shelter: ShelterItem;
+}
+
+export interface ZoneExitRoute extends RoutePath {
+  destination: { name: string; lat: number; lng: number };
+}
+
+export interface ZoneExitPlan {
+  status: "route_found" | "outside_zones" | "no_route";
+  startSnapDistanceM: number;
+  selected: ZoneExitRoute | null;
+  rerouteReason: string | null;
+  blockedEdgesCount: number;
+}
+
+export interface EvacuationSiteProposal {
+  id: string;
+  region_id: string;
+  name: string;
+  lat: number;
+  lng: number;
+  capacity: number | null;
+}
+
+export interface VerifiedEvacuationSite extends EvacuationSiteProposal {
+  status: "verified";
+  valid_until: string;
+}
+
 export interface EvacuationPlanResponse {
   mode: "multi_target_dijkstra" | "single_target_astar" | "escape_from_hazard";
   startNodeId: number;
@@ -413,39 +454,3 @@ export interface EvacuationPlanResponse {
   penalizedEdgesCount: number;
   computeTimeMs: number;
 }
-
-export interface PilotPresetLocation {
-  id: string;
-  regionId: "merapi" | "semeru";
-  label: string;
-  description: string;
-  lat: number;
-  lng: number;
-}
-
-export const PILOT_PRESET_LOCATIONS: readonly PilotPresetLocation[] = [
-  {
-    id: "merapi-kaliurang-km15",
-    regionId: "merapi",
-    label: "Kaliurang KM 15",
-    description: "Koridor selatan Merapi (Sleman)",
-    lat: -7.605,
-    lng: 110.426,
-  },
-  {
-    id: "merapi-kinahrejo",
-    regionId: "merapi",
-    label: "Kinahrejo",
-    description: "Lereng selatan dekat zona KRB III Merapi",
-    lat: -7.591,
-    lng: 110.448,
-  },
-  {
-    id: "semeru-supiturang",
-    regionId: "semeru",
-    label: "Supiturang",
-    description: "Koridor tenggara Semeru (Pronojiwo, Lumajang)",
-    lat: -8.176,
-    lng: 112.968,
-  },
-] as const;

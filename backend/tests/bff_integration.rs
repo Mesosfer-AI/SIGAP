@@ -8,9 +8,7 @@ use axum::{
 use backend::config::AppConfig;
 use backend::core::state::AppState;
 use backend::models::magma::AreaItem;
-use backend::models::region::{
-    EdgeBlockResponse, RegionDefinition, RegionPackManifest, SimulationScenario,
-};
+use backend::models::region::{EdgeBlockResponse, RegionDefinition, RegionPackManifest};
 use backend::models::report::{
     CreateReportResponse, VERIFIED_SOURCE_BADGE, VOLUNTEER_SOURCE_BADGE, VolunteerReport,
 };
@@ -114,11 +112,14 @@ const CAP_VEN_XML: &str = r#"<?xml version="1.0" encoding="UTF-8"?>
 
 struct MockMagmaServer {
     handle: JoinHandle<()>,
+    pack_dir: std::path::PathBuf,
 }
 
 impl Drop for MockMagmaServer {
     fn drop(&mut self) {
         self.handle.abort();
+        let _ = std::fs::remove_file(self.pack_dir.join("merapi.graph.json"));
+        let _ = std::fs::remove_dir(&self.pack_dir);
     }
 }
 
@@ -222,6 +223,20 @@ async fn mock_var_list(headers: HeaderMap) -> Result<Json<Value>, StatusCode> {
                 "rekomendasi": [
                     "1. Tidak melakukan aktivitas apapun di sektor tenggara di sepanjang Besuk Kobokan, sejauh 13 km dari puncak (pusat erupsi). Di luar jarak tersebut, masyarakat tidak melakukan aktivitas pada jarak 500 meter dari tepi sungai di sepanjang Besuk Kobokan karena berpotensi terlanda perluasan awan panas hingga jarak 17 km dari puncak dan aliran lahar.",
                     "2. Tidak beraktivitas dalam radius 5 Km dari kawah/puncak Gunung Api Semeru karena rawan terhadap bahaya lontaran batu (pijar)."
+                ]
+            }
+        },
+        {
+            "gunung_api": {
+                "code": "IBU",
+                "nama": "Ibu",
+                "status": 2,
+                "koordinat": { "latitude": 1.488, "longitude": 127.63 }
+            },
+            "laporan_terakhir": {
+                "tanggal": "2026-12-05",
+                "rekomendasi": [
+                    "Masyarakat agar tidak beraktivitas di dalam radius 2 km dan perluasan sektoral berjarak 3.5 km ke arah bukaan kawah di bagian utara dari kawah aktif G. Ibu."
                 ]
             }
         }
@@ -501,7 +516,16 @@ async fn spawn_mock_magma_server() -> (MockMagmaServer, AppConfig) {
     config.magma_app_id = Some(MOCK_APP_ID.to_owned());
     config.magma_secret_key = Some(MOCK_SECRET_KEY.to_owned());
 
-    (MockMagmaServer { handle }, config)
+    let pack_dir = std::env::temp_dir().join(format!("sigap-live-test-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir(&pack_dir).expect("create graph fixture directory");
+    std::fs::write(pack_dir.join("merapi.graph.json"), serde_json::to_vec(&json!({
+        "region_id": "merapi", "version": "test",
+        "nodes": [{"id": 1, "lat": -7.542, "lng": 110.446}, {"id": 2, "lat": -7.624, "lng": 110.427}],
+        "edges": [{"id": "test-edge", "from": 1, "to": 2, "length_m": 9300, "speed_mps": 10,
+            "coordinates": [[110.446, -7.542], [110.427, -7.624]]}]
+    })).unwrap()).expect("write graph fixture");
+    config.pack_dir = pack_dir.clone();
+    (MockMagmaServer { handle, pack_dir }, config)
 }
 
 async fn build_test_app_with_state() -> (Router, AppState, MockMagmaServer) {
@@ -895,32 +919,16 @@ async fn edge_blocks_reject_unknown_and_blank_region() {
 }
 
 #[tokio::test]
-async fn simulations_returns_three_merapi_scenarios_marked_simulated() {
+async fn simulations_are_not_served() {
     let (app, _mock) = build_test_app().await;
-
-    let (status, _, body) = get_json(&app, "/bff/v1/hazards/simulations?region=merapi").await;
-    assert_eq!(status, StatusCode::OK);
-
-    let scenarios: Vec<SimulationScenario> =
-        serde_json::from_value(body).expect("valid simulation scenarios list");
-    assert_eq!(scenarios.len(), 3);
-
-    for scenario in &scenarios {
-        assert_eq!(scenario.region_id, "merapi");
-        assert!(scenario.is_simulated);
-
-        let collection: FeatureCollection =
-            serde_json::from_value(scenario.hazard_polygons.clone())
-                .expect("scenario hazard_polygons must be a FeatureCollection");
-        assert!(!collection.features.is_empty());
-
-        for feature in scenario.hazard_polygons["features"]
-            .as_array()
-            .expect("scenario features array")
-        {
-            assert_eq!(feature["properties"]["is_simulated"], true);
-        }
-    }
+    let (status, _, _) = send(
+        &app,
+        Request::get("/bff/v1/hazards/simulations")
+            .body(Body::empty())
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
 }
 
 #[tokio::test]
@@ -989,6 +997,97 @@ async fn volcano_catalog_includes_magma_volcanoes_outside_offline_pilots() {
 }
 
 #[tokio::test]
+async fn catalog_roads_load_graph_without_publishing_a_region() {
+    let (app, state, _mock) = build_test_app_with_state().await;
+    let path = state.config.pack_dir.join("mer.graph.json");
+    let graph = json!({
+        "region_id": "mer", "version": "1", "max_speed_mps": 10.0,
+        "nodes": [
+            {"id": 1, "lat": -7.54, "lng": 110.44},
+            {"id": 2, "lat": -7.55, "lng": 110.45}
+        ],
+        "edges": [{
+            "id": "e1", "from": 1, "to": 2, "bidirectional": false,
+            "name": "", "highway_type": "residential", "length_m": 1500, "speed_mps": 5,
+            "coordinates": [[110.44, -7.54], [110.45, -7.55]]
+        }]
+    });
+    std::fs::write(&path, serde_json::to_vec(&graph).unwrap()).unwrap();
+    let (status, _, body) = get_json(&app, "/bff/v1/volcanoes/MER/roads").await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["region_id"], "mer");
+    assert_eq!(body["bbox"], json!([110.44, -7.55, 110.45, -7.54]));
+    assert_eq!(body["edges"][0]["bidirectional"], false);
+    std::fs::remove_file(path).unwrap();
+    let (status, _, _) = get_json(&app, "/bff/v1/volcanoes/ZZZ/roads").await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn catalog_hazards_reuses_var_data_without_an_evacuation_pack() {
+    let (app, state, _mock) = build_test_app_with_state().await;
+    let quota_before = state.magma.daily_quota_used().await;
+    let (status, headers, body) = get_json(&app, "/bff/v1/volcanoes/ibu/hazards").await;
+
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(headers[header::CACHE_CONTROL], "no-store");
+    assert_eq!(state.magma.daily_quota_used().await, quota_before);
+    assert_eq!(body["recommendation_status"], "available");
+    assert_eq!(body["recommendation_issued_at"], "2026-12-05");
+    let features = body["hazard_polygons"]["features"].as_array().unwrap();
+    assert_eq!(features.len(), 2);
+    for feature in features {
+        assert_eq!(feature["properties"]["source_endpoint"], "/api/v2/volcano/var");
+        assert_eq!(feature["properties"]["geometry_is_approximate"], true);
+    }
+    assert_eq!(features[0]["properties"]["radius_km"], 2.0);
+    assert_eq!(features[1]["properties"]["radius_km"], 3.5);
+
+    let (status, _, _) = get_json(&app, "/bff/v1/hazards/snapshot?region=ibu").await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    let (status, _, _) = get_json(&app, "/bff/v1/volcanoes/ZZZ/hazards").await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn catalog_hazards_keep_published_krb_when_magma_is_unavailable() {
+    let state = AppState::for_tests(AppConfig::default_for_tests()).unwrap();
+    state
+        .cache
+        .set_json_ex(
+            "stale:magma:v2:volcano:var",
+            &json!([{
+                "gunung_api": {
+                    "code": "MER",
+                    "nama": "Merapi",
+                    "status": 3,
+                    "koordinat": { "latitude": -7.542, "longitude": 110.442 }
+                },
+                "laporan_terakhir": { "rekomendasi": ["Tidak beraktivitas dalam radius 3 km."] }
+            }]),
+            600,
+        )
+        .await
+        .unwrap();
+    state
+        .cache
+        .set_backoff_until("v2", chrono::Utc::now() + chrono::Duration::minutes(1))
+        .await
+        .unwrap();
+    let app = backend::build_app(state);
+    let (status, _, body) = get_json(&app, "/bff/v1/volcanoes/MER/hazards").await;
+
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["recommendation_status"], "unavailable");
+    assert_eq!(body["hazard_polygons"]["features"], json!([]));
+    let krb = body["official_krb_zones"]["features"].as_array().unwrap();
+    assert!(krb.iter().any(|feature| feature["properties"]["krb_level"] == 3));
+
+    let (status, _, _) = get_json(&app, "/bff/v1/volcanoes/ZZZ/hazards").await;
+    assert_eq!(status, StatusCode::TOO_MANY_REQUESTS);
+}
+
+#[tokio::test]
 async fn regions_and_region_pack_endpoints_serve_pilot_packs_and_reject_unknown() {
     let (app, _mock) = build_test_app().await;
 
@@ -1008,7 +1107,7 @@ async fn regions_and_region_pack_endpoints_serve_pilot_packs_and_reject_unknown(
     let manifest: RegionPackManifest =
         serde_json::from_value(pack_body).expect("valid RegionPackManifest");
     assert_eq!(manifest.region_id, "merapi");
-    assert!(!manifest.shelters.is_empty());
+    assert!(manifest.shelters.is_empty());
     assert!(
         manifest.road_graph_sample["nodes"]
             .as_array()
@@ -1411,9 +1510,10 @@ async fn openapi_spec_endpoints_serve_complete_3_1_document() {
         ("/bff/v1/health", &["get"]),
         ("/bff/v1/hazards/snapshot", &["get"]),
         ("/bff/v1/hazards/edge-blocks", &["get"]),
-        ("/bff/v1/hazards/simulations", &["get"]),
         ("/bff/v1/location/check", &["get"]),
         ("/bff/v1/volcanoes", &["get"]),
+        ("/bff/v1/volcanoes/{code}/hazards", &["get"]),
+        ("/bff/v1/volcanoes/{code}/roads", &["get"]),
         ("/bff/v1/regions", &["get"]),
         ("/bff/v1/regions/{id}/pack", &["get"]),
         ("/packs/{file}", &["get"]),
@@ -1452,7 +1552,6 @@ async fn openapi_spec_endpoints_serve_complete_3_1_document() {
         "ProvisionalAdvisoryNotice",
         "RegionDefinition",
         "RegionPackManifest",
-        "SimulationScenario",
         "CreateReportRequest",
         "CreateReportResponse",
         "VolunteerReport",
@@ -1607,7 +1706,7 @@ async fn disk_region_packs_serve_pmtiles_ranges_metadata_and_classify_custom_gra
         .expect("merapi region");
     assert_eq!(merapi.pmtiles_bytes, pmtiles_payload.len() as u64);
     assert_eq!(merapi.graph_bytes, custom_graph_bytes.len() as u64);
-    assert_eq!(merapi.shelters_count, 15);
+    assert_eq!(merapi.shelters_count, 0);
 
     // 2. GET /bff/v1/regions/merapi/pack returns local availability, 15 shelters, and custom graph.
     let (pack_status, _, pack_body) = get_json(&app, "/bff/v1/regions/merapi/pack").await;
@@ -1615,7 +1714,7 @@ async fn disk_region_packs_serve_pmtiles_ranges_metadata_and_classify_custom_gra
     let manifest: RegionPackManifest =
         serde_json::from_value(pack_body).expect("valid RegionPackManifest");
     assert!(manifest.pmtiles_available_locally);
-    assert_eq!(manifest.shelters.len(), 15);
+    assert!(manifest.shelters.is_empty());
     let manifest_edges = manifest.road_graph_sample["edges"]
         .as_array()
         .expect("custom graph edges");

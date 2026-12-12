@@ -1,6 +1,7 @@
 use std::collections::HashMap;
 use std::fmt;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use chrono::{DateTime, Utc};
 use tokio::sync::{Mutex, RwLock};
@@ -8,16 +9,17 @@ use tokio::sync::{Mutex, RwLock};
 use crate::config::AppConfig;
 use crate::core::error::{AppError, AppResult};
 use crate::hazard::snapshot::{
-    SnapshotInputs, build_unified_snapshot, find_region, supported_regions,
+    SnapshotInputs, build_snapshot_for_region, find_region_in_dir, supported_regions_in_dir,
 };
-use crate::magma::client::MagmaClient;
+use crate::magma::client::{MagmaClient, with_fresh_magma};
 use crate::models::magma::{CapAlertDetail, CapFeedEntry};
+use crate::models::region::RegionDefinition;
 use crate::models::snapshot::UnifiedHazardSnapshot;
 use crate::storage::postgres::PgStore;
 use crate::storage::redis_cache::RedisCache;
 
 const SNAPSHOT_CACHE_TTL_SECS: u64 = 600;
-const MAX_PILOT_CAP_FETCHES: usize = 2;
+const MAX_CAP_DETAIL_FETCHES: usize = 2;
 
 #[derive(Clone)]
 pub struct AppState {
@@ -29,6 +31,7 @@ pub struct AppState {
     pub last_sync_at: Arc<RwLock<Option<DateTime<Utc>>>>,
     pub last_cap_updated: Arc<RwLock<Option<String>>>,
     sync_lock: Arc<Mutex<()>>,
+    snapshot_sources_current: Arc<AtomicBool>,
 }
 
 impl fmt::Debug for AppState {
@@ -65,6 +68,7 @@ impl AppState {
             last_sync_at: Arc::new(RwLock::new(None)),
             last_cap_updated: Arc::new(RwLock::new(None)),
             sync_lock: Arc::new(Mutex::new(())),
+            snapshot_sources_current: Arc::new(AtomicBool::new(false)),
         })
     }
 
@@ -74,6 +78,21 @@ impl AppState {
     }
 
     async fn sync_all_regions_locked(&self) -> AppResult<usize> {
+        let result = with_fresh_magma(self.sync_from_magma()).await;
+        self.snapshot_sources_current
+            .store(result.is_ok(), Ordering::Relaxed);
+        result
+    }
+
+    pub(crate) fn snapshot_is_current(&self, snapshot: &UnifiedHazardSnapshot) -> bool {
+        self.snapshot_sources_current.load(Ordering::Relaxed)
+            && Utc::now()
+                .signed_duration_since(snapshot.generated_at)
+                .num_seconds()
+                < SNAPSHOT_CACHE_TTL_SECS as i64
+    }
+
+    async fn sync_from_magma(&self) -> AppResult<usize> {
         let (
             volcanoes_res,
             vars_res,
@@ -94,43 +113,19 @@ impl AppState {
             self.magma.fetch_cap_feed(),
         );
 
-        let (volcanoes, vars) = match (volcanoes_res, vars_res) {
-            (Ok(volcanoes), Ok(vars)) => (volcanoes, vars),
-            (Ok(volcanoes), Err(err)) => {
-                tracing::warn!(
-                    feed = "vars",
-                    error = %err,
-                    "MAGMA VAR feed failed; continuing with volcano list"
-                );
-                (volcanoes, Vec::new())
-            }
-            (Err(err), Ok(vars)) => {
-                tracing::warn!(
-                    feed = "volcanoes",
-                    error = %err,
-                    "MAGMA volcano list feed failed; continuing with VAR feed"
-                );
-                (Vec::new(), vars)
-            }
-            (Err(volcano_err), Err(var_err)) => {
-                tracing::warn!(
-                    volcano_error = %volcano_err,
-                    var_error = %var_err,
-                    "both primary MAGMA feeds (volcanoes and VAR) failed"
-                );
-                return Err(volcano_err);
-            }
-        };
+        let volcanoes = volcanoes_res?;
+        let vars = vars_res?;
 
-        let vens = unwrap_or_empty("vens", vens_res);
-        let vonas = unwrap_or_empty("vonas", vonas_res);
-        let ground_movements = unwrap_or_empty("ground_movements", ground_movements_res);
+        let vens = vens_res?;
+        let vonas = vonas_res?;
+        let ground_movements = ground_movements_res?;
         let visual_cameras = unwrap_or_empty("visual_cameras", visual_cameras_res);
         let press_releases = unwrap_or_empty("press_releases", press_releases_res);
-        let cap_feed = unwrap_or_empty("cap_feed", cap_feed_res);
+        let cap_feed = cap_feed_res?;
 
+        let regions = supported_regions_in_dir(&self.config.pack_dir);
         let latest_cap = newest_cap_updated(&cap_feed);
-        let cap_alerts = self.fetch_pilot_cap_alerts(&cap_feed).await;
+        let cap_alerts = self.fetch_region_cap_alerts(&cap_feed, &regions).await;
 
         let inputs = SnapshotInputs {
             volcanoes,
@@ -143,11 +138,10 @@ impl AppState {
             press_releases,
         };
 
-        let regions = supported_regions();
         let mut built = Vec::with_capacity(regions.len());
-        for region in &regions {
-            let snapshot = build_unified_snapshot(&region.region_id, &inputs)?;
-            built.push((region.region_id.clone(), snapshot));
+        for region in regions {
+            let snapshot = build_snapshot_for_region(region, &inputs)?;
+            built.push((snapshot.region_id.clone(), snapshot));
         }
 
         {
@@ -190,7 +184,7 @@ impl AppState {
 
     pub async fn get_or_build_snapshot(&self, region_id: &str) -> AppResult<UnifiedHazardSnapshot> {
         let normalized = region_id.trim().to_ascii_lowercase();
-        if find_region(&normalized).is_none() {
+        if find_region_in_dir(&normalized, &self.config.pack_dir).is_none() {
             return Err(AppError::NotFound(format!(
                 "unsupported region_id: {}",
                 region_id.trim()
@@ -207,14 +201,14 @@ impl AppState {
             .get_json::<UnifiedHazardSnapshot>(&cache_key)
             .await
         {
-            Ok(Some(snapshot)) => {
+            Ok(Some(snapshot)) if snapshot.uses_reported_inputs => {
                 self.snapshots
                     .write()
                     .await
                     .insert(normalized, snapshot.clone());
                 return Ok(snapshot);
             }
-            Ok(None) => {}
+            Ok(_) => {}
             Err(err) => {
                 tracing::warn!(
                     region_id = %normalized,
@@ -226,7 +220,7 @@ impl AppState {
         }
 
         match self.pg.load_snapshot(&normalized).await {
-            Ok(Some(snapshot)) => {
+            Ok(Some(snapshot)) if snapshot.uses_reported_inputs => {
                 self.snapshots
                     .write()
                     .await
@@ -245,7 +239,7 @@ impl AppState {
                 }
                 return Ok(snapshot);
             }
-            Ok(None) => {}
+            Ok(_) => {}
             Err(err) => {
                 tracing::warn!(
                     region_id = %normalized,
@@ -283,11 +277,18 @@ impl AppState {
 
     async fn read_memory_snapshot(&self, region_id: &str) -> Option<UnifiedHazardSnapshot> {
         let guard = self.snapshots.read().await;
-        guard.get(region_id).cloned()
+        guard
+            .get(region_id)
+            .filter(|snapshot| snapshot.uses_reported_inputs)
+            .cloned()
     }
 
-    async fn fetch_pilot_cap_alerts(&self, cap_feed: &[CapFeedEntry]) -> Vec<CapAlertDetail> {
-        let targets = select_pilot_cap_targets(cap_feed);
+    async fn fetch_region_cap_alerts(
+        &self,
+        cap_feed: &[CapFeedEntry],
+        regions: &[RegionDefinition],
+    ) -> Vec<CapAlertDetail> {
+        let targets = select_region_cap_targets(cap_feed, regions);
         let mut alerts = Vec::with_capacity(targets.len());
 
         for target in targets {
@@ -394,11 +395,14 @@ fn parse_rfc3339_utc(raw: &str) -> Option<DateTime<Utc>> {
         .map(|dt| dt.with_timezone(&Utc))
 }
 
-fn select_pilot_cap_targets(entries: &[CapFeedEntry]) -> Vec<CapTarget> {
+fn select_region_cap_targets(
+    entries: &[CapFeedEntry],
+    regions: &[RegionDefinition],
+) -> Vec<CapTarget> {
     let mut matched: Vec<(usize, Option<DateTime<Utc>>, &str, CapTarget)> = entries
         .iter()
         .enumerate()
-        .filter(|(_, entry)| is_pilot_cap_entry(entry))
+        .filter(|(_, entry)| is_region_cap_entry(entry, regions))
         .filter_map(|(idx, entry)| {
             let target = extract_cap_target(entry)?;
             let raw_updated = entry.updated.trim();
@@ -414,11 +418,11 @@ fn select_pilot_cap_targets(entries: &[CapFeedEntry]) -> Vec<CapTarget> {
         (None, None) => b.2.cmp(a.2).then_with(|| a.0.cmp(&b.0)),
     });
 
-    let mut targets = Vec::with_capacity(MAX_PILOT_CAP_FETCHES);
+    let mut targets = Vec::with_capacity(MAX_CAP_DETAIL_FETCHES);
     for (_, _, _, target) in matched {
         if !targets.contains(&target) {
             targets.push(target);
-            if targets.len() >= MAX_PILOT_CAP_FETCHES {
+            if targets.len() >= MAX_CAP_DETAIL_FETCHES {
                 break;
             }
         }
@@ -426,24 +430,23 @@ fn select_pilot_cap_targets(entries: &[CapFeedEntry]) -> Vec<CapTarget> {
     targets
 }
 
-fn is_pilot_cap_entry(entry: &CapFeedEntry) -> bool {
+fn is_region_cap_entry(entry: &CapFeedEntry, regions: &[RegionDefinition]) -> bool {
     let title_lower = entry.title.to_ascii_lowercase();
-    if title_lower.contains("merapi") || title_lower.contains("semeru") {
-        return true;
-    }
-
-    if contains_ascii_word(&entry.title, "MER") || contains_ascii_word(&entry.title, "SMR") {
-        return true;
-    }
-
-    if entry.id.contains("MER") || entry.id.contains("SMR") {
-        return true;
-    }
-
-    entry
-        .link
-        .as_deref()
-        .is_some_and(|link| link.contains("MER") || link.contains("SMR"))
+    regions.iter().any(|region| {
+        let name = region
+            .name
+            .strip_prefix("Kawasan G. ")
+            .unwrap_or(&region.name);
+        let name = name.split(" (").next().unwrap_or(name).to_ascii_lowercase();
+        let code = region.volcano_code.as_str();
+        title_lower.contains(&name)
+            || contains_ascii_word(&entry.title, code)
+            || entry.id.contains(code)
+            || entry
+                .link
+                .as_deref()
+                .is_some_and(|link| link.contains(code))
+    })
 }
 
 fn contains_ascii_word(haystack: &str, needle: &str) -> bool {
@@ -507,6 +510,7 @@ fn strip_ascii_prefix<'a>(text: &'a str, prefix: &str) -> Option<&'a str> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::hazard::snapshot::supported_regions;
 
     #[tokio::test]
     async fn for_tests_initializes_empty_in_memory_state() {
@@ -795,7 +799,7 @@ mod tests {
             Some("2026-07-15T13:25:00+08:00")
         );
 
-        let targets = select_pilot_cap_targets(&entries);
+        let targets = select_region_cap_targets(&entries, &supported_regions());
         assert_eq!(
             targets,
             vec![

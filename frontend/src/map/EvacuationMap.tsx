@@ -11,12 +11,11 @@ import {
 } from "maplibre-gl";
 import { CloseIcon, GpsTargetIcon, LayersIcon } from "../components/Icons";
 import type {
-  CandidateShelterRoute,
   GeoJsonFeatureCollection,
   RegionDefinition,
   RoadGraph,
-  ShelterItem,
   VolcanoSummary,
+  ZoneExitRoute,
 } from "../types/models";
 import type { MergedVolunteerMarker } from "../utils/format";
 import { buildBasemapStyle, type MapTheme } from "./basemapStyle";
@@ -25,33 +24,37 @@ import { ensurePmtilesProtocolRegistered } from "./pmtilesProtocol";
 export interface MapLayerVisibility {
   officialHazards: boolean;
   vonaAsh: boolean;
-  shelters: boolean;
   volunteerReports: boolean;
   wmsPvmbg: boolean;
 }
 
 export interface EvacuationMapProps {
   theme: MapTheme;
-  region: RegionDefinition;
+  region: Pick<RegionDefinition, "region_id" | "name" | "center_lat" | "center_lng" | "bbox">;
+  summitName?: string;
+  overviewOnly?: boolean;
+  overviewZonesLoading?: boolean;
   pmtilesUrl: string | null;
   isOffline: boolean;
   navigationActive: boolean;
   followGps: boolean;
   volcanoSummary: VolcanoSummary | null;
-  shelters: ShelterItem[];
-  selectedShelterId: string | null;
-  userLocation: { lat: number; lng: number; label: string };
+  userLocation: { lat: number; lng: number; label: string } | null;
   hazardCollection: GeoJsonFeatureCollection;
+  overviewRecommendationZones?: GeoJsonFeatureCollection;
   poskoClosedLines: GeoJsonFeatureCollection;
   volunteerHazards: GeoJsonFeatureCollection;
   volunteerMarkers: MergedVolunteerMarker[];
-  activeRoute: CandidateShelterRoute | null;
-  previousBlockedRoute: CandidateShelterRoute | null;
+  activeRoute: ZoneExitRoute | null;
+  previousBlockedRoute: ZoneExitRoute | null;
   roadGraph: RoadGraph | null;
   isReportPinMode: boolean;
-  reportPin: { lat: number; lng: number };
+  reportPin: { lat: number; lng: number } | null;
+  reportPinLabel?: string;
   onPickReportCoordinate: (lat: number, lng: number) => void;
-  onSelectShelter: (shelter: ShelterItem) => void;
+  manualLocationPicking?: boolean;
+  manualLocationPin?: { lat: number; lng: number } | null;
+  onPickManualLocation?: (lat: number, lng: number) => void;
 }
 
 const EMPTY_COLLECTION: GeoJsonFeatureCollection = {
@@ -79,7 +82,7 @@ function buildRoadGraphCollection(graph: RoadGraph | null): GeoJsonFeatureCollec
   };
 }
 
-function buildRouteCollection(route: CandidateShelterRoute | null): GeoJsonFeatureCollection {
+function buildRouteCollection(route: ZoneExitRoute | null): GeoJsonFeatureCollection {
   if (!route || route.geometry.coordinates.length < 2) {
     return EMPTY_COLLECTION;
   }
@@ -88,12 +91,9 @@ function buildRouteCollection(route: CandidateShelterRoute | null): GeoJsonFeatu
     features: [
       {
         type: "Feature",
-        id: `route-${route.shelter.shelter_id}`,
+        id: `route-${route.targetNodeId}`,
         geometry: route.geometry,
-        properties: {
-          shelter_id: route.shelter.shelter_id,
-          shelter_name: route.shelter.name,
-        },
+        properties: {},
       },
     ],
   };
@@ -151,15 +151,17 @@ function setGeoJsonSourceData(
 export function EvacuationMap({
   theme,
   region,
+  summitName,
+  overviewOnly = false,
+  overviewZonesLoading = false,
   pmtilesUrl,
   isOffline,
   navigationActive,
   followGps,
   volcanoSummary,
-  shelters,
-  selectedShelterId,
   userLocation,
   hazardCollection,
+  overviewRecommendationZones = EMPTY_COLLECTION,
   poskoClosedLines,
   volunteerHazards,
   volunteerMarkers,
@@ -168,8 +170,11 @@ export function EvacuationMap({
   roadGraph,
   isReportPinMode,
   reportPin,
+  reportPinLabel = "Pin Hambatan Relawan",
   onPickReportCoordinate,
-  onSelectShelter,
+  manualLocationPicking = false,
+  manualLocationPin = null,
+  onPickManualLocation,
 }: EvacuationMapProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<MapLibreMap | null>(null);
@@ -178,14 +183,17 @@ export function EvacuationMap({
   const styleReadyRef = useRef(false);
   const styleSignatureRef = useRef<string>("");
   const lastRegionIdRef = useRef<string>("");
-  const reportPinModeRef = useRef(isReportPinMode);
-  const onPickReportRef = useRef(onPickReportCoordinate);
-  const onSelectShelterRef = useRef(onSelectShelter);
+  const overviewZonesFramedRef = useRef(false);
+  const onPickCoordinate = manualLocationPicking
+    ? onPickManualLocation
+    : isReportPinMode
+      ? onPickReportCoordinate
+      : undefined;
+  const onPickCoordinateRef = useRef(onPickCoordinate);
 
   const summitMarkerRef = useRef<Marker | null>(null);
   const userMarkerRef = useRef<Marker | null>(null);
-  const reportPinMarkerRef = useRef<Marker | null>(null);
-  const shelterMarkersRef = useRef<Marker[]>([]);
+  const pickedCoordinateMarkerRef = useRef<Marker | null>(null);
   const volunteerMarkersRef = useRef<Marker[]>([]);
 
   const [webglError, setWebglError] = useState<string | null>(null);
@@ -193,14 +201,11 @@ export function EvacuationMap({
   const [layerVisibility, setLayerVisibility] = useState<MapLayerVisibility>({
     officialHazards: true,
     vonaAsh: true,
-    shelters: true,
     volunteerReports: true,
     wmsPvmbg: false,
   });
 
-  reportPinModeRef.current = isReportPinMode;
-  onPickReportRef.current = onPickReportCoordinate;
-  onSelectShelterRef.current = onSelectShelter;
+  onPickCoordinateRef.current = onPickCoordinate;
 
   const splitHazards = useMemo(
     () => splitHazardsByAction(hazardCollection),
@@ -225,6 +230,7 @@ export function EvacuationMap({
     isOffline,
     layerVisibility,
     splitHazards,
+    overviewRecommendationZones,
     poskoClosedLines,
     volunteerHazards,
     roadGraphCollection,
@@ -237,6 +243,7 @@ export function EvacuationMap({
     isOffline,
     layerVisibility,
     splitHazards,
+    overviewRecommendationZones,
     poskoClosedLines,
     volunteerHazards,
     roadGraphCollection,
@@ -265,6 +272,7 @@ export function EvacuationMap({
       isOffline: currentlyOffline,
       layerVisibility: vis,
       splitHazards: hazards,
+      overviewRecommendationZones: recommendationZones,
       poskoClosedLines: poskoFc,
       volunteerHazards: volHazards,
       roadGraphCollection: graphFc,
@@ -409,6 +417,22 @@ export function EvacuationMap({
       });
     }
 
+    if (overviewOnly) {
+      ensureSource("sigap-magma-recommendations", recommendationZones);
+      if (!map.getLayer("sigap-magma-recommendations-line")) {
+        map.addLayer({
+          id: "sigap-magma-recommendations-line",
+          type: "line",
+          source: "sigap-magma-recommendations",
+          paint: {
+            "line-color": "#C026D3",
+            "line-width": 3,
+            "line-dasharray": [2, 2],
+          },
+        });
+      }
+    }
+
     if (!map.getLayer("sigap-volunteer-fill")) {
       map.addLayer({
         id: "sigap-volunteer-fill",
@@ -539,9 +563,8 @@ export function EvacuationMap({
       });
 
       map.on("click", (event: MapMouseEvent) => {
-        if (reportPinModeRef.current) {
-          onPickReportRef.current(event.lngLat.lat, event.lngLat.lng);
-        }
+        const { lat, lng } = event.lngLat.wrap();
+        onPickCoordinateRef.current?.(lat, lng);
       });
 
       mapRef.current = map;
@@ -560,10 +583,8 @@ export function EvacuationMap({
         resizeObserver?.disconnect();
         summitMarkerRef.current?.remove();
         userMarkerRef.current?.remove();
-        reportPinMarkerRef.current?.remove();
-        for (const m of shelterMarkersRef.current) m.remove();
+        pickedCoordinateMarkerRef.current?.remove();
         for (const m of volunteerMarkersRef.current) m.remove();
-        shelterMarkersRef.current = [];
         volunteerMarkersRef.current = [];
         map.remove();
         mapRef.current = null;
@@ -601,6 +622,7 @@ export function EvacuationMap({
     syncOverlaysToMap(map);
   }, [
     splitHazards,
+    overviewRecommendationZones,
     poskoClosedLines,
     volunteerHazards,
     roadGraphCollection,
@@ -618,6 +640,7 @@ export function EvacuationMap({
       return;
     }
     lastRegionIdRef.current = region.region_id;
+    overviewZonesFramedRef.current = false;
     const [minLng, minLat, maxLng, maxLat] = region.bbox;
     map.fitBounds(
       [
@@ -631,6 +654,26 @@ export function EvacuationMap({
       },
     );
   }, [region]);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !overviewOnly || overviewZonesLoading || overviewZonesFramedRef.current) return;
+    const features = [...hazardCollection.features, ...overviewRecommendationZones.features];
+    const polygons = features.flatMap(({ geometry }) => {
+      if (geometry.type === "Polygon") return [geometry.coordinates];
+      if (geometry.type === "MultiPolygon") return geometry.coordinates;
+      return [];
+    });
+    if (polygons.length === 0) return;
+
+    const summit: [number, number] = [region.center_lng, region.center_lat];
+    const bounds = new LngLatBounds(summit, summit);
+    for (const polygon of polygons) {
+      for (const position of polygon[0] ?? []) bounds.extend(position);
+    }
+    overviewZonesFramedRef.current = true;
+    map.fitBounds(bounds, { padding: 32, duration: 450, maxZoom: 13.5 });
+  }, [hazardCollection, overviewOnly, overviewRecommendationZones, overviewZonesLoading, region]);
 
   useEffect(() => {
     const map = mapRef.current;
@@ -681,17 +724,19 @@ export function EvacuationMap({
     });
   }, [activeRoute, navigationActive, followGps]);
 
+  const userLat = userLocation?.lat;
+  const userLng = userLocation?.lng;
   useEffect(() => {
     const map = mapRef.current;
     const wasFollowing = wasFollowingGpsRef.current;
     wasFollowingGpsRef.current = followGps;
-    if (!map || !followGps) return;
+    if (!map || !followGps || userLat === undefined || userLng === undefined) return;
     map.easeTo({
-      center: [userLocation.lng, userLocation.lat],
+      center: [userLng, userLat],
       zoom: wasFollowing ? undefined : Math.max(15, map.getZoom()),
       duration: 350,
     });
-  }, [followGps, userLocation.lng, userLocation.lat]);
+  }, [followGps, userLat, userLng]);
 
   useEffect(() => {
     const map = mapRef.current;
@@ -699,8 +744,8 @@ export function EvacuationMap({
       return;
     }
     const canvas = map.getCanvas();
-    canvas.style.cursor = isReportPinMode ? "crosshair" : "";
-  }, [isReportPinMode]);
+    canvas.style.cursor = isReportPinMode || manualLocationPicking ? "crosshair" : "";
+  }, [isReportPinMode, manualLocationPicking]);
 
   useEffect(() => {
     const map = mapRef.current;
@@ -714,11 +759,11 @@ export function EvacuationMap({
     const statusChip = volcanoSummary?.vona_color
       ? `${volcanoSummary.status_label} · VONA ${volcanoSummary.vona_color}`
       : volcanoSummary?.status_label ?? "Puncak Gunung Api";
-    const volcanoTitle = volcanoSummary?.name
+    const volcanoTitle = summitName || (volcanoSummary?.name
       ? `G. ${volcanoSummary.name.replace(/^G\.\s*/i, "")}`
       : region.region_id === "semeru"
         ? "G. Semeru"
-        : "G. Merapi";
+        : region.region_id === "merapi" ? "G. Merapi" : region.name);
 
     el.innerHTML = `
       <div style="display:flex;flex-direction:column;align-items:center;gap:3px;">
@@ -735,7 +780,7 @@ export function EvacuationMap({
     summitMarkerRef.current = new Marker({ element: el, anchor: "bottom" })
       .setLngLat([region.center_lng, region.center_lat])
       .addTo(map);
-  }, [region, volcanoSummary]);
+  }, [region, summitName, volcanoSummary]);
 
   useEffect(() => {
     const map = mapRef.current;
@@ -743,6 +788,8 @@ export function EvacuationMap({
       return;
     }
     userMarkerRef.current?.remove();
+    userMarkerRef.current = null;
+    if (!userLocation) return;
 
     const el = document.createElement("div");
     el.className = "pointer-events-none select-none";
@@ -762,60 +809,16 @@ export function EvacuationMap({
 
   useEffect(() => {
     const map = mapRef.current;
-    if (!map) {
-      return;
-    }
-    for (const marker of shelterMarkersRef.current) {
-      marker.remove();
-    }
-    shelterMarkersRef.current = [];
-
-    if (!layerVisibility.shelters) {
-      return;
-    }
-
-    const created: Marker[] = [];
-    for (const shelter of shelters) {
-      const isSelected = shelter.shelter_id === selectedShelterId;
-      const btn = document.createElement("button");
-      btn.type = "button";
-      btn.setAttribute(
-        "aria-label",
-        `TES ${shelter.name}, kapasitas ${shelter.capacity} jiwa. Klik untuk arahkan evakuasi.`,
-      );
-      btn.title = `${shelter.name} (${shelter.capacity} jiwa)`;
-      btn.style.cssText = [
-        "display:inline-flex",
-        "align-items:center",
-        "gap:4px",
-        "padding:3px 6px",
-        "border-radius:4px",
-        "font-size:11px",
-        "font-weight:800",
-        "cursor:pointer",
-        "white-space:nowrap",
-        "box-shadow:0 2px 5px rgba(0,0,0,0.3)",
-        isSelected
-          ? "background:#166534;color:#FFFFFF;border:2px solid #FFFFFF;transform:scale(1.08);"
-          : "background:#14532D;color:#FFFFFF;border:1.5px solid #DCFCE7;",
-      ].join(";");
-      btn.innerHTML = `<span style="font-family:'IBM Plex Mono',monospace;">[H]</span><span>${escapeHtml(
-        isSelected ? shelter.name : shelter.name.split(" ").slice(0, 2).join(" "),
-      )}</span>`;
-
-      btn.addEventListener("click", (event) => {
-        event.stopPropagation();
-        onSelectShelterRef.current(shelter);
-      });
-
-      const marker = new Marker({ element: btn, anchor: "center" })
-        .setLngLat([shelter.lng, shelter.lat])
-        .addTo(map);
-      created.push(marker);
-    }
-
-    shelterMarkersRef.current = created;
-  }, [shelters, selectedShelterId, layerVisibility.shelters]);
+    const destination = activeRoute?.destination;
+    if (!map || !destination) return;
+    const label = document.createElement("span");
+    label.textContent = destination.name;
+    label.className = "pointer-events-none whitespace-nowrap rounded border border-white bg-[#14532D] px-2 py-1 text-xs font-bold text-white";
+    const marker = new Marker({ element: label, anchor: "bottom" })
+      .setLngLat([destination.lng, destination.lat])
+      .addTo(map);
+    return () => { marker.remove(); };
+  }, [activeRoute?.destination]);
 
   useEffect(() => {
     const map = mapRef.current;
@@ -853,15 +856,16 @@ export function EvacuationMap({
     volunteerMarkersRef.current = created;
   }, [volunteerMarkers, layerVisibility.volunteerReports]);
 
+  const pickedCoordinate = manualLocationPicking ? manualLocationPin : isReportPinMode ? reportPin : null;
   useEffect(() => {
     const map = mapRef.current;
     if (!map) {
       return;
     }
-    reportPinMarkerRef.current?.remove();
-    reportPinMarkerRef.current = null;
+    pickedCoordinateMarkerRef.current?.remove();
+    pickedCoordinateMarkerRef.current = null;
 
-    if (!isReportPinMode) {
+    if (!pickedCoordinate) {
       return;
     }
 
@@ -870,19 +874,19 @@ export function EvacuationMap({
     el.innerHTML = `
       <div style="display:flex;flex-direction:column;align-items:center;gap:2px;">
         <div style="background:#FACC15;color:#141413;border:2px solid #141413;border-radius:4px;padding:2px 6px;font-size:10px;font-weight:800;white-space:nowrap;">
-          Pin Hambatan Relawan
+          ${manualLocationPicking ? "Pratinjau Titik Awal" : escapeHtml(reportPinLabel)}
         </div>
         <div style="width:16px;height:16px;background:#FACC15;border:3px solid #141413;transform:rotate(45deg);"></div>
       </div>
     `;
-    reportPinMarkerRef.current = new Marker({ element: el, anchor: "bottom" })
-      .setLngLat([reportPin.lng, reportPin.lat])
+    pickedCoordinateMarkerRef.current = new Marker({ element: el, anchor: "bottom" })
+      .setLngLat([pickedCoordinate.lng, pickedCoordinate.lat])
       .addTo(map);
-  }, [isReportPinMode, reportPin]);
+  }, [manualLocationPicking, pickedCoordinate, reportPinLabel]);
 
   const handleRecenterUser = () => {
     const map = mapRef.current;
-    if (!map) {
+    if (!map || !userLocation) {
       return;
     }
     map.flyTo({
@@ -890,6 +894,11 @@ export function EvacuationMap({
       zoom: 12.6,
       duration: 350,
     });
+  };
+
+  const handlePickMapCenter = () => {
+    const center = mapRef.current?.getCenter().wrap();
+    if (center) onPickManualLocation?.(center.lat, center.lng);
   };
 
   const toggleLayer = (key: keyof MapLayerVisibility) => {
@@ -905,7 +914,7 @@ export function EvacuationMap({
         ref={containerRef}
         role="region"
         className="w-full h-full"
-        aria-label="Peta interaktif situasi bahaya dan jalur evakuasi"
+        aria-label={overviewOnly ? "Peta lokasi dan zona bahaya gunung api" : "Peta interaktif situasi bahaya dan jalur evakuasi"}
       />
 
       {webglError && (
@@ -917,8 +926,8 @@ export function EvacuationMap({
             Kanvas Peta WebGL Tidak Tersedia
           </p>
           <p className="mt-2 max-w-md text-sm text-[var(--ink-secondary)]">
-            {webglError}. Mesin routing offline, daftar TES, dan petunjuk belokan tetap
-            berfungsi penuh melalui panel navigasi.
+            {webglError}. {overviewOnly ? "Koordinat gunung tetap dapat dilihat di panel informasi."
+              : "Jika lokasi dan graf jalan tersedia, buka panel navigasi untuk melihat rute dan petunjuk belokan."}
           </p>
         </div>
       )}
@@ -935,17 +944,37 @@ export function EvacuationMap({
             navigationActive ? "bottom-28" : isReportPinMode ? "top-28" : "top-16"
           }`}
         >
-          Mode Latar Offline Ringan · Unduh Paket PMTiles untuk peta dasar lengkap
+          {overviewOnly ? "Peta dasar wilayah ini memerlukan internet."
+            : "Mode Latar Offline Ringan · Unduh Paket PMTiles untuk peta dasar lengkap"}
         </div>
       )}
 
-      <div className={`absolute right-3 flex flex-col items-end gap-2 ${navigationActive ? "top-[max(0.75rem,env(safe-area-inset-top))] z-40" : "top-3 z-10"}`}>
+      {manualLocationPicking && !webglError && (
+        <>
+          <span
+            aria-hidden="true"
+            className="pointer-events-none absolute left-1/2 top-1/2 z-10 -translate-x-1/2 -translate-y-1/2 rounded-full bg-[var(--bg-surface)] text-[var(--ink-primary)] shadow-sm"
+          >
+            <GpsTargetIcon size={24} />
+          </span>
+          <button
+            type="button"
+            onClick={handlePickMapCenter}
+            className="absolute bottom-9 left-1/2 z-10 min-h-[44px] -translate-x-1/2 whitespace-nowrap rounded-[4px] border border-[var(--border-strong)] bg-[var(--bg-surface)] px-3 text-xs font-bold text-[var(--ink-primary)] shadow-sm hover:bg-[var(--bg-elevated)]"
+          >
+            Pilih Tengah Peta
+          </button>
+        </>
+      )}
+
+      {!overviewOnly && <div className={`absolute right-3 flex flex-col items-end gap-2 ${navigationActive ? "top-[max(0.75rem,env(safe-area-inset-top))] z-40" : "top-3 z-10"}`}>
         <div className="flex items-center gap-2">
           <button
             type="button"
             onClick={handleRecenterUser}
+            disabled={!userLocation}
             aria-label="Pusatkan peta ke posisi Anda"
-            className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-[4px] border border-[var(--border-strong)] bg-[var(--bg-surface)] px-2.5 text-[var(--ink-primary)] shadow-sm hover:bg-[var(--bg-elevated)]"
+            className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-[4px] border border-[var(--border-strong)] bg-[var(--bg-surface)] px-2.5 text-[var(--ink-primary)] shadow-sm hover:bg-[var(--bg-elevated)] disabled:opacity-60"
           >
             <GpsTargetIcon size={18} />
           </button>
@@ -1019,24 +1048,6 @@ export function EvacuationMap({
                 <span className="flex items-center gap-2 font-semibold">
                   <span
                     aria-hidden="true"
-                    className="inline-flex h-4 w-5 items-center justify-center rounded-[2px] bg-[#14532D] font-telemetry text-[9px] font-bold text-white"
-                  >
-                    H
-                  </span>
-                  Titik Evakuasi (TES)
-                </span>
-                <input
-                  type="checkbox"
-                  checked={layerVisibility.shelters}
-                  onChange={() => toggleLayer("shelters")}
-                  className="h-4 w-4 accent-[var(--safe)]"
-                />
-              </label>
-
-              <label className="flex min-h-[44px] items-center justify-between gap-2">
-                <span className="flex items-center gap-2 font-semibold">
-                  <span
-                    aria-hidden="true"
                     className="inline-block h-3.5 w-5 border-2 border-dashed border-[#141413] bg-[#FACC15]"
                   />
                   Laporan Relawan (100 m)
@@ -1078,7 +1089,7 @@ export function EvacuationMap({
                   aria-hidden="true"
                   className="inline-block h-1.5 w-6 rounded-full bg-[#16A34A]"
                 />
-                <span>Jalur Evakuasi Aktif Aman</span>
+                <span>Jalur Evakuasi yang Dipilih</span>
               </div>
               <div className="flex items-center gap-2">
                 <span
@@ -1097,7 +1108,7 @@ export function EvacuationMap({
             </div>
           </section>
         )}
-      </div>
+      </div>}
     </div>
   );
 }

@@ -3,6 +3,7 @@ use std::fmt;
 use std::sync::Arc;
 use std::time::Duration;
 
+use chrono::{DateTime, TimeDelta, Utc};
 use sqlx::postgres::{PgPoolOptions, PgRow};
 use sqlx::{PgPool, Row};
 use tokio::sync::RwLock;
@@ -14,6 +15,7 @@ use crate::models::report::{
     CreateReportRequest, ReportCategory, VOLUNTEER_SOURCE_BADGE, VolunteerReport,
     source_badge_for_status,
 };
+use crate::models::site::{EvacuationSite, SiteProposal};
 use crate::models::snapshot::UnifiedHazardSnapshot;
 
 const INIT_MIGRATION_SQL: &str = include_str!("../../migrations/001_init.sql");
@@ -38,6 +40,7 @@ struct MemoryDb {
     tokens: HashMap<String, StoredToken>,
     snapshots: HashMap<String, UnifiedHazardSnapshot>,
     reports_by_local_id: HashMap<String, VolunteerReport>,
+    sites: Vec<EvacuationSite>,
 }
 
 impl fmt::Debug for PgStore {
@@ -51,6 +54,106 @@ impl fmt::Debug for PgStore {
 }
 
 impl PgStore {
+    pub async fn propose_site(&self, proposal: SiteProposal) -> AppResult<()> {
+        match &self.backend {
+            StoreBackend::Postgres(pool) => {
+                sqlx::query("INSERT INTO evacuation_sites (id, region_id, proposal) VALUES ($1, $2, $3) ON CONFLICT (id) DO NOTHING")
+                    .bind(proposal.id)
+                    .bind(&proposal.region_id)
+                    .bind(sqlx::types::Json(&proposal))
+                    .execute(pool)
+                    .await
+                    .map_err(|err| storage_err("insert evacuation site", err))?;
+            }
+            StoreBackend::Memory(db) => {
+                let mut db = db.write().await;
+                if !db.sites.iter().any(|site| site.proposal.id == proposal.id) {
+                    db.sites.push(EvacuationSite {
+                        proposal,
+                        status: "pending".to_owned(),
+                        valid_until: None,
+                    });
+                }
+            }
+        }
+        Ok(())
+    }
+
+    pub async fn list_sites(&self, region: &str, review: bool) -> AppResult<Vec<EvacuationSite>> {
+        let now = Utc::now();
+        match &self.backend {
+            StoreBackend::Postgres(pool) => {
+                let rows = sqlx::query_as::<
+                    _,
+                    (
+                        sqlx::types::Json<SiteProposal>,
+                        String,
+                        Option<DateTime<Utc>>,
+                    ),
+                >(
+                    "SELECT proposal, status, valid_until FROM evacuation_sites
+                     WHERE region_id = $1 AND CASE WHEN $2 THEN status <> 'revoked'
+                         ELSE status = 'verified' AND valid_until > $3 END
+                     ORDER BY created_at DESC, id LIMIT 100",
+                )
+                .bind(region)
+                .bind(review)
+                .bind(now)
+                .fetch_all(pool)
+                .await
+                .map_err(|err| storage_err("list evacuation sites", err))?;
+                Ok(rows
+                    .into_iter()
+                    .map(|(proposal, status, valid_until)| EvacuationSite {
+                        proposal: proposal.0,
+                        status,
+                        valid_until,
+                    })
+                    .collect())
+            }
+            StoreBackend::Memory(db) => Ok(db
+                .read()
+                .await
+                .sites
+                .iter()
+                .rev()
+                .filter(|site| {
+                    site.proposal.region_id == region
+                        && if review {
+                            site.status != "revoked"
+                        } else {
+                            site.status == "verified"
+                                && site.valid_until.is_some_and(|until| until > now)
+                        }
+                })
+                .take(100)
+                .cloned()
+                .collect()),
+        }
+    }
+
+    pub async fn review_site(&self, id: Uuid, verify: bool) -> AppResult<bool> {
+        let status = if verify { "verified" } else { "revoked" };
+        let valid_until = verify.then(|| Utc::now() + TimeDelta::hours(24));
+        match &self.backend {
+            StoreBackend::Postgres(pool) => sqlx::query(
+                "UPDATE evacuation_sites SET status = $2, valid_until = $3 WHERE id = $1 AND status <> 'revoked'",
+            ).bind(id).bind(status).bind(valid_until)
+                .execute(pool).await
+                .map(|result| result.rows_affected() > 0)
+                .map_err(|err| storage_err("review evacuation site", err)),
+            StoreBackend::Memory(db) => {
+                let mut db = db.write().await;
+                let Some(site) = db.sites.iter_mut().find(|site| site.proposal.id == id && site.status != "revoked") else {
+                    return Ok(false);
+                };
+                site.status = status.to_owned();
+                site.valid_until = valid_until;
+                Ok(true)
+            }
+        }
+    }
+
     pub async fn connect(database_url: Option<&str>) -> AppResult<Self> {
         let Some(url) = database_url.map(str::trim).filter(|s| !s.is_empty()) else {
             tracing::info!("DATABASE_URL not configured; using in-memory store fallback");
@@ -440,6 +543,7 @@ mod tests {
             region_id: region_id.to_owned(),
             generated_at: utc(2026, 12, 5, 10, 0, 0),
             source: "PVMBG MAGMA".to_owned(),
+            uses_reported_inputs: true,
             volcano_summary: VolcanoSummary {
                 ga_code: "MER".to_owned(),
                 smithsonian_id: Some(263250),
@@ -447,6 +551,7 @@ mod tests {
                 status_level: 3,
                 status_label: "Siaga".to_owned(),
                 vona_color: Some("ORANGE".to_owned()),
+                vona_notice_id: None,
                 last_var_noticenumber: Some("202612050001".to_owned()),
                 official_recommendations: vec!["Stay outside 5 km sector.".to_owned()],
             },

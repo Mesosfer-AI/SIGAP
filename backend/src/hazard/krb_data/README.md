@@ -10,3 +10,11 @@ These WGS 84 polygons come from the PVMBG [Portal Mitigasi Bencana Geologi](http
 PVMBG [announced the updated Semeru map](https://geologi.esdm.go.id/media-center/badan-geologi-terbitkan-pemutakhiran-peta-kawasan-rawan-bencana-gunung-api-semeru) in January 2022. The downloadable vector archive names its layer `KRB_SEMERU_2021` and includes metadata with a 2023 publication date.
 
 Region pack manifests distribute the zoning with edition and source. For a newer PVMBG export, a server operator can add `<region>.krb.geojson` to `REGION_PACK_DIR` using the same FeatureCollection shape, WGS 84 coordinates, `source` URL, `edition`, and `namobj` and `indga` properties. The server falls back to the bundled edition if the file is missing, older, or invalid. Download the updated region pack to refresh a device that already has a cached edition.
+
+The catalog map also uses PVMBG vectors in `catalog/`. These are dated editions with their own source URL and archive SHA-256. MAGMA activity recommendations are served separately from the current VAR feed. To refresh the catalog bundle using the running BFF and the existing PyShp environment, run this from the workspace root.
+
+```sh
+python scripts/import_pvmbg_krb.py --codes all --staging-dir backend/target/catalog-krb-staging --catalog-dir backend/src/hazard/krb_data/catalog
+```
+
+The importer logs codes with unavailable or unsupported vectors and preserves their previously verified editions. Rebuild the BFF to serve the updated bundle.

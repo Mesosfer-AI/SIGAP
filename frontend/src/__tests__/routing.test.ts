@@ -1,15 +1,22 @@
+import { getFallbackSimulations } from "./simulationFixtures";
 import { afterEach, describe, expect, test } from "bun:test";
 import {
+  FALLBACK_REGIONS,
   OfflineModeError,
   checkLocationOffline,
   fetchJsonWithTimeout,
-  getFallbackSimulations,
   setForcedOffline,
 } from "../api/bffClient";
+import {
+  isUsableGpsFix,
+  MAX_START_SNAP_DISTANCE_M,
+  suggestedEvacuationRegion,
+} from "../routing/evacuationOrigin";
 import {
   applyHazardsToGraph,
   compileRoadGraph,
   computeEvacuationPlan,
+  computeZoneExitPlan,
   snapNearestNode,
 } from "../routing/dijkstraAStar";
 import {
@@ -127,6 +134,113 @@ function buildDiamondGraph(): { graph: RoadGraph; shelters: ShelterItem[] } {
     shelters,
   };
 }
+
+test("rejects inaccurate GPS and suggests coverage for a fix in the other region", () => {
+  const [merapi, semeru] = FALLBACK_REGIONS;
+  const semeruFix = { latitude: semeru.center_lat, longitude: semeru.center_lng, accuracy: 60 };
+  expect(isUsableGpsFix(semeruFix)).toBe(true);
+  expect(isUsableGpsFix({ ...semeruFix, accuracy: 61 })).toBe(false);
+  expect(isUsableGpsFix({ ...semeruFix, latitude: NaN })).toBe(false);
+  expect(suggestedEvacuationRegion({ lat: semeruFix.latitude, lng: semeruFix.longitude }, merapi, FALLBACK_REGIONS))
+    .toBe(semeru);
+  expect(suggestedEvacuationRegion({ lat: 0, lng: 130 }, merapi, FALLBACK_REGIONS)).toBe(undefined);
+});
+
+test("the offline router rejects origins far from the graph when the snap limit is set", async () => {
+  const { graph, shelters } = buildDiamondGraph();
+  const router = new OfflineRouterClient();
+  await router.loadGraph(graph);
+  const options = {
+    startLat: graph.nodes[0].lat,
+    startLng: graph.nodes[0].lng,
+    maxStartSnapDistanceM: MAX_START_SNAP_DISTANCE_M,
+    shelters,
+    hazardCollections: [],
+  };
+  expect((await router.findRoute(options)).selected).not.toBeNull();
+
+  const distant = await router.findRoute({ ...options, startLng: options.startLng + 0.005 });
+  expect(distant.startSnapDistanceM).toBeGreaterThan(MAX_START_SNAP_DISTANCE_M);
+  expect(distant.selected).toBeNull();
+  expect(distant.candidates).toEqual([]);
+});
+
+describe("routes to the edge of mapped hazard zones without shelters", () => {
+  const lat = -7.6;
+  const lng = 110.4;
+  const nodes: RoadNode[] = [0, 1, 2].map((i) => ({ id: i + 1, lat, lng: lng + i * 0.002, label: "" }));
+  const graph: RoadGraph = {
+    region_id: "merapi",
+    version: "zone-exit-test",
+    max_speed_mps: 15,
+    nodes,
+    edges: [makeEdge("from-krb-iii", nodes[0], nodes[1], "Ruas pertama"),
+      makeEdge("from-krb-i", nodes[1], nodes[2], "Ruas keluar")],
+  };
+  const zone = (id: string, west: number, east: number, level?: number): GeoJsonFeature => ({
+    id,
+    type: "Feature",
+    geometry: { type: "Polygon", coordinates: [[
+      [lng + west, lat - 0.001], [lng + east, lat - 0.001],
+      [lng + east, lat + 0.001], [lng + west, lat + 0.001], [lng + west, lat - 0.001],
+    ]] },
+    properties: {
+      routing_action: level === 1 ? "INFO_ONLY" : "HARD_BLOCK",
+      hazard_type: level ? "OFFICIAL_VOLCANO_KRB" : "GROUND_MOVEMENT",
+      krb_level: level,
+    },
+  });
+  const krb = makeCollection([zone("krb-iii", -0.001, 0.001, 3), zone("krb-i", 0.001, 0.003, 1)]);
+  const bounds = [110.39, -7.61, 110.41, -7.59] as const;
+  const options = { startLat: lat, startLng: lng, bounds };
+
+  test("can exit through a lower adjacent KRB and stops beyond the mapped zones", async () => {
+    const router = new OfflineRouterClient();
+    await router.loadGraph(graph);
+    const plan = await router.findZoneExit(options, [krb]);
+    expect(plan.status).toBe("route_found");
+    expect(plan.selected?.edgeIds).toEqual(["from-krb-iii", "from-krb-i"]);
+    expect(plan.selected?.destination).toEqual({ name: "Titik keluar zona", lat, lng: nodes[2].lng });
+  });
+
+  test("reports when already outside, without producing a route", () => {
+    const result = computeZoneExitPlan(compileRoadGraph(graph), parseActiveHazards(krb, true),
+      { ...options, startLng: nodes[2].lng });
+    expect(result.status).toBe("outside_zones");
+    expect(result.selected).toBeNull();
+  });
+
+  test("routes to a chosen pos from inside or outside KRB and refuses a pos inside a mapped zone", async () => {
+    const router = new OfflineRouterClient();
+    await router.loadGraph(graph);
+    const site = { name: "Balai Desa", lat, lng: nodes[2].lng };
+    const fromInside = await router.findZoneExit({ ...options, site }, [krb]);
+    expect(fromInside.selected?.destination.name).toBe("Akses jalan ke Balai Desa");
+    const fromOutside = await router.findZoneExit({ ...options, startLng: nodes[2].lng, site }, [krb]);
+    expect(fromOutside.status).toBe("route_found");
+    const dangerousSite = await router.findZoneExit({ ...options, site: { ...site, lng: nodes[1].lng } }, [krb]);
+    expect(dangerousSite.status).toBe("no_route");
+    const closedAccess = await router.findZoneExit({ ...options, site, closedPoskoEdgeIds: ["from-krb-i"] }, [krb]);
+    expect(closedAccess.status).toBe("no_route");
+  });
+
+  test("blocks verified road closures and an unrelated zone on the only exit", async () => {
+    const router = new OfflineRouterClient();
+    await router.loadGraph(graph);
+    const closed = await router.findZoneExit({ ...options, closedPoskoEdgeIds: ["from-krb-i"] }, [krb]);
+    expect(closed.status).toBe("no_route");
+    const blocked = await router.findZoneExit(options, [krb, makeCollection([zone("landslide", 0.0032, 0.0035)])]);
+    expect(blocked.status).toBe("no_route");
+  });
+
+  test("rejects an edge that leaves and re-enters the origin zone before exiting", () => {
+    const edge = makeEdge("reentry", nodes[0], nodes[2], "Ruas memutar");
+    edge.coordinates = [[lng, lat], [lng + 0.0012, lat], [lng + 0.0005, lat + 0.0002], [nodes[2].lng, lat]];
+    const reentryGraph = compileRoadGraph({ ...graph, nodes: [nodes[0], nodes[2]], edges: [edge] });
+    const plan = computeZoneExitPlan(reentryGraph, parseActiveHazards(krb, true), options);
+    expect(plan.status).toBe("no_route");
+  });
+});
 
 function buildSynthetic60kGraph(): { graph: RoadGraph; shelters: ShelterItem[] } {
   // 175 x 175 grid = 30,625 nodes and 2 * 175 * 174 = 60,900 bidirectional edges.

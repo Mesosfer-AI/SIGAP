@@ -20,8 +20,8 @@ import {
 export interface VolunteerReportPanelProps {
   regionId: string;
   isOffline: boolean;
-  userLocation: { lat: number; lng: number; label: string };
-  reportPin: { lat: number; lng: number };
+  userLocation: { lat: number; lng: number; label: string } | null;
+  reportPin: { lat: number; lng: number } | null;
   outboxReports: OutboxReport[];
   serverReports: VolunteerReport[];
   submitting: boolean;
@@ -52,12 +52,17 @@ export function VolunteerReportPanel({
   const [note, setNote] = useState("");
   const [validationError, setValidationError] = useState<string | null>(null);
 
-  const inIndonesia = isInIndonesiaBbox(reportPin.lat, reportPin.lng);
+  const inIndonesia = reportPin !== null && isInIndonesiaBbox(reportPin.lat, reportPin.lng);
   const pendingCount = outboxReports.filter((r) => r.sync_status !== "synced").length;
 
   const handleSubmit = async (event: FormEvent) => {
     event.preventDefault();
     setValidationError(null);
+
+    if (!reportPin) {
+      setValidationError("Pilih titik hambatan di peta sebelum mengirim laporan.");
+      return;
+    }
 
     if (!inIndonesia) {
       setValidationError(
@@ -109,14 +114,15 @@ export function VolunteerReportPanel({
               <p className="text-[11px] font-bold uppercase tracking-wide text-[var(--ink-secondary)]">
                 Koordinat Pin Hambatan
               </p>
-              <p className="font-telemetry text-xs font-extrabold text-[var(--ink-primary)]">
-                {formatCoords(reportPin.lat, reportPin.lng)}
+              <p role="status" className="font-telemetry text-xs font-extrabold text-[var(--ink-primary)]">
+                {reportPin ? formatCoords(reportPin.lat, reportPin.lng) : "Belum dipilih"}
               </p>
             </div>
             <button
               type="button"
               onClick={onUseCurrentLocationForPin}
-              className="inline-flex min-h-[44px] items-center gap-2 rounded-[4px] border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-3.5 text-xs font-bold text-[var(--ink-primary)]"
+              disabled={!userLocation}
+              className="inline-flex min-h-[44px] items-center gap-2 rounded-[4px] border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-3.5 text-xs font-bold text-[var(--ink-primary)] disabled:opacity-60"
             >
               <GpsTargetIcon size={14} />
               <span>Gunakan Posisi Saya</span>
@@ -124,11 +130,10 @@ export function VolunteerReportPanel({
           </div>
 
           <p className="text-[11px] text-[var(--ink-secondary)]">
-            Klik titik di peta untuk memindahkan pin hambatan. Posisi saat ini:{" "}
-            {userLocation.label}.
+            Pilih titik hambatan di peta.
           </p>
 
-          {!inIndonesia && (
+          {reportPin && !inIndonesia && (
             <p role="alert" className="text-xs font-bold text-[var(--danger)]">
               Koordinat di luar batas wilayah Indonesia. Pindahkan pin ke wilayah Merapi atau
               Semeru.

@@ -1,8 +1,5 @@
 import {
-  PILOT_PRESET_LOCATIONS,
-  type CandidateShelterRoute,
-  type EvacuationPlanResponse,
-  type PilotPresetLocation,
+  type ZoneExitPlan,
 } from "../types/models";
 import { formatDistance, formatDuration } from "../utils/format";
 import { isSpeechSupported } from "../utils/voice";
@@ -13,33 +10,28 @@ import {
   AshPlumeIcon,
   BackArrowIcon,
   HazardTriangleIcon,
-  ShelterIcon,
-  SimulatorIcon,
+  RouteSafeIcon,
   SpeakerIcon,
   TurnArrowIcon,
   VolunteerBarrierIcon,
 } from "./Icons";
 
 export interface ActiveNavigationPanelProps {
-  plan: EvacuationPlanResponse | null;
+  plan: ZoneExitPlan | null;
   isOffline: boolean;
   gpsFix: NavigationFix | null;
   gpsStatus: string | null;
   routingLoading: boolean;
   routingError: string | null;
+  destinationSiteName?: string;
+  onSearchZoneExit?: () => void;
   voiceEnabled: boolean;
-  activeSimulationCount: number;
-  selectedTargetShelterId: string | null;
   onToggleVoice: () => void;
   onSpeakInstruction: (text: string) => void;
-  onSelectAlternativeShelter: (shelterId: string) => void;
   onOpenReportFromNav: () => void;
   onEndNavigation: () => void;
   onOpenOfflinePacks: () => void;
-  onOpenSimulator: () => void;
   onOpenPosko: () => void;
-  onSelectPreset: (preset: PilotPresetLocation) => void;
-  onResetSimulations: () => void;
 }
 
 export function ActiveNavigationPanel({
@@ -49,22 +41,18 @@ export function ActiveNavigationPanel({
   gpsStatus,
   routingLoading,
   routingError,
+  destinationSiteName,
+  onSearchZoneExit,
   voiceEnabled,
-  activeSimulationCount,
-  selectedTargetShelterId,
   onToggleVoice,
   onSpeakInstruction,
-  onSelectAlternativeShelter,
   onOpenReportFromNav,
   onEndNavigation,
   onOpenOfflinePacks,
-  onOpenSimulator,
   onOpenPosko,
-  onSelectPreset,
-  onResetSimulations,
 }: ActiveNavigationPanelProps) {
   const speechAvailable = isSpeechSupported();
-  const selected: CandidateShelterRoute | null = plan?.selected ?? null;
+  const selected = plan?.selected ?? null;
   const primaryStep = selected?.steps[0] ?? null;
   const initialStep =
     selected &&
@@ -77,8 +65,8 @@ export function ActiveNavigationPanel({
     : null;
   const offRoute = progress && gpsFix && progress.nearestDistanceM > Math.max(45, gpsFix.accuracy * 1.5);
   const upcomingStep = progress?.step ?? initialStep;
-  const approachingShelter = upcomingStep?.maneuver === "arrive" && selected && gpsFix
-    && (gpsFix.accuracy > 20 || haversineDistanceM(gpsFix.lat, gpsFix.lng, selected.shelter.lat, selected.shelter.lng) > 20);
+  const approachingExit = upcomingStep?.maneuver === "arrive" && selected && gpsFix
+    && (gpsFix.accuracy > 20 || haversineDistanceM(gpsFix.lat, gpsFix.lng, selected.destination.lat, selected.destination.lng) > 20);
 
   return (
     <section
@@ -121,10 +109,9 @@ export function ActiveNavigationPanel({
               <div className="min-w-0 flex-1">
                 <p className="text-[11px] font-bold uppercase tracking-wider opacity-90">
                   Instruksi berikutnya{isOffline ? " · Offline" : ""}
-                  {activeSimulationCount > 0 ? " · Simulasi" : ""}
                 </p>
                 <p className="mt-0.5 text-[19px] font-extrabold leading-snug">
-                  {approachingShelter ? `Lanjut menuju ${selected.shelter.name}`
+                  {approachingExit ? `Lanjut menuju ${selected.destination.name}`
                     : progress ? formatStepInstruction(upcomingStep.maneuver, upcomingStep.roadName)
                       : upcomingStep.instruction}
                 </p>
@@ -146,7 +133,7 @@ export function ActiveNavigationPanel({
                     PENGALIHAN JALUR OTOMATIS
                   </p>
                   <span className="rounded-[4px] border border-current px-1.5 py-0.5 font-telemetry text-[11px] font-bold">
-                    Offline Reroute · {Math.max(1, Math.round(plan.computeTimeMs))} ms
+                    {plan.blockedEdgesCount} ruas terblokir
                   </span>
                 </div>
                 <p className="mt-1 text-xs font-semibold leading-snug">
@@ -157,12 +144,14 @@ export function ActiveNavigationPanel({
           </div>
         )}
 
-        {plan?.escapedFromHazard && (
+        {selected && (
           <div role="alert" className="hazard-tier-hard rounded-[6px] p-3">
             <div className="flex items-start gap-2">
               <HazardTriangleIcon size={18} className="mt-0.5 shrink-0" />
               <p className="text-xs font-bold leading-snug">
-                Posisi Anda berada di dalam zona bahaya aktif: mengikuti jalur keluar tercepat menuju area aman
+                {destinationSiteName
+                  ? "Panduan berakhir di akses jalan terpetakan dekat pos. Ikuti arahan petugas untuk masuk ke pos."
+                  : "Rute ini menuju luar zona yang dipetakan. Ikuti arahan petugas dan rambu evakuasi."}
               </p>
             </div>
           </div>
@@ -213,53 +202,45 @@ export function ActiveNavigationPanel({
           </div>
         )}
 
-        {plan && !routingLoading && !routingError && !selected && (
+        {plan?.status === "outside_zones" && (
+          <p role="status" className="rounded-[6px] border border-[var(--border-strong)] bg-[var(--bg-surface)] p-3 text-xs font-semibold">
+            Posisi terdeteksi di luar zona bahaya yang dipetakan. Tetap ikuti arahan petugas.
+          </p>
+        )}
+
+        {plan?.status === "no_route" && (
           <div role="alert" className="hazard-tier-hard rounded-[6px] p-4 space-y-3">
             <div className="flex items-start gap-2">
               <HazardTriangleIcon size={20} className="mt-0.5 shrink-0" />
               <div>
                 <h3 className="text-sm font-extrabold">
-                  Tidak Ada Jalur Aman ke TES dari Posisi Ini
+                  {destinationSiteName ? "Rute ke Pos Belum Ditemukan" : "Rute Keluar Zona Belum Ditemukan"}
                 </h3>
                 <p className="mt-1 text-xs font-medium leading-relaxed">
-                  Seluruh ruas keluar menuju Titik Evakuasi Sementara (TES) terhalang zona
-                  HARD_BLOCK atau hambatan jalan aktif. Segera cari lokasi aman terdekat atau
-                  hubungi petugas BPBD/Basarnas setempat.
+                  {destinationSiteName
+                    ? "Data jalan, zona, dan penutupan yang tersedia belum menghasilkan rute yang dapat ditampilkan ke pos ini."
+                    : "Data jalan, zona, dan penutupan yang tersedia belum menghasilkan rute keluar dari titik ini."}{" "}
+                  Ikuti rambu evakuasi dan arahan petugas setempat.
                 </p>
               </div>
             </div>
 
-            <div className="flex flex-wrap gap-2.5 pt-1">
-              {PILOT_PRESET_LOCATIONS.map((preset) => (
-                <button
-                  key={preset.id}
-                  type="button"
-                  onClick={() => onSelectPreset(preset)}
-                  className="min-h-[44px] rounded-[4px] border border-current bg-[var(--bg-surface)] px-3.5 text-xs font-bold text-[var(--ink-primary)]"
-                >
-                  Ubah ke {preset.label}
-                </button>
-              ))}
-              {activeSimulationCount > 0 && (
-                <button
-                  type="button"
-                  onClick={onResetSimulations}
-                  className="min-h-[44px] rounded-[4px] border border-current bg-[var(--bg-surface)] px-3.5 text-xs font-extrabold text-[var(--danger)]"
-                >
-                  Reset Simulasi
-                </button>
-              )}
-            </div>
           </div>
+        )}
+        {onSearchZoneExit && (routingError || plan?.status === "no_route") && (
+          <button type="button" onClick={onSearchZoneExit}
+            className="min-h-[44px] rounded border border-[var(--border-strong)] bg-[var(--bg-surface)] px-3 text-xs font-extrabold">
+            Cari rute keluar zona
+          </button>
         )}
       </div>
 
       {selected && (
         <details className="pointer-events-auto mt-auto max-h-[36dvh] w-[calc(100%_-_3.25rem)] max-w-[28rem] overflow-y-auto overscroll-contain rounded-[6px] border-2 border-[var(--border-strong)] bg-[var(--bg-surface)] shadow-md">
           <summary className="sticky top-0 z-10 flex min-h-[64px] cursor-pointer list-none items-center gap-3 bg-[var(--bg-surface)] px-3 py-2 [&::-webkit-details-marker]:hidden">
-            <ShelterIcon size={20} className="shrink-0 text-[var(--safe)]" />
+            <RouteSafeIcon size={20} className="shrink-0 text-[var(--ink-primary)]" />
             <div className="min-w-0 flex-1">
-              <p className="text-sm font-extrabold leading-tight [overflow-wrap:anywhere]">{selected.shelter.name}</p>
+              <p className="text-sm font-extrabold leading-tight [overflow-wrap:anywhere]">{selected.destination.name}</p>
               <p className="mt-1 font-telemetry text-xs font-semibold text-[var(--ink-secondary)]">
                 {formatDistance(selected.distanceM)} · {formatDuration(selected.etaSeconds)}
               </p>
@@ -269,27 +250,6 @@ export function ActiveNavigationPanel({
 
           <div className="space-y-2.5 border-t border-[var(--border-subtle)] p-2.5">
             <div className="rounded-[6px] border border-[var(--border-strong)] bg-[var(--bg-surface)] p-3 space-y-2.5">
-              <p className="text-xs text-[var(--ink-secondary)]">
-                Kapasitas{" "}
-                <span className="font-telemetry font-bold">
-                  {selected.shelter.capacity.toLocaleString("id-ID")}
-                </span>{" "}
-                jiwa · {selected.shelter.krb_status}
-              </p>
-
-              {selected.shelter.facilities.length > 0 && (
-                <div className="flex flex-wrap gap-1.5">
-                  {selected.shelter.facilities.map((facility) => (
-                    <span
-                      key={facility}
-                      className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 py-0.5 text-[11px] font-semibold text-[var(--ink-secondary)]"
-                    >
-                      {facility}
-                    </span>
-                  ))}
-                </div>
-              )}
-
               <details className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)]">
                 <summary className="min-h-[44px] flex items-center justify-between px-3 py-2 text-xs font-extrabold text-[var(--ink-primary)]">
                   <span>Daftar Belokan Lengkap ({selected.steps.length} langkah)</span>
@@ -351,86 +311,11 @@ export function ActiveNavigationPanel({
               >
                 Posko
               </button>
-              <button
-                type="button"
-                onClick={onOpenSimulator}
-                className="inline-flex min-h-[44px] items-center gap-2 rounded-[4px] border border-[var(--border-strong)] px-3.5 text-xs font-bold"
-              >
-                <SimulatorIcon size={16} />
-                Simulasi
-              </button>
             </div>
 
             {!speechAvailable && (
               <p className="text-[11px] text-[var(--ink-secondary)]">
                 Browser ini tidak mendukung Web Speech Synthesis untuk panduan suara Bahasa Indonesia.
-              </p>
-            )}
-
-            {plan && plan.candidates.length > 0 && (
-              <div className="rounded-[6px] border border-[var(--border-strong)] bg-[var(--bg-surface)] p-3 space-y-2">
-                <div className="flex items-center justify-between gap-2">
-                  <h3 className="text-xs font-extrabold uppercase tracking-wide text-[var(--ink-primary)]">
-                    Ganti TES Alternatif (Top {Math.min(3, plan.candidates.length)})
-                  </h3>
-                  {selectedTargetShelterId && (
-                    <button
-                      type="button"
-                      onClick={() => onSelectAlternativeShelter("")}
-                      className="inline-flex min-h-[44px] items-center rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3.5 text-xs font-bold text-[var(--ink-primary)] underline"
-                    >
-                      Otomatis Terdekat
-                    </button>
-                  )}
-                </div>
-
-                <div className="space-y-2.5">
-                  {plan.candidates.slice(0, 3).map((candidate, idx) => {
-                    const isCurrent =
-                      candidate.shelter.shelter_id === selected.shelter.shelter_id;
-                    return (
-                      <button
-                        key={candidate.shelter.shelter_id}
-                        type="button"
-                        onClick={() =>
-                          onSelectAlternativeShelter(candidate.shelter.shelter_id)
-                        }
-                        aria-pressed={isCurrent}
-                        className={`flex min-h-[48px] w-full items-center justify-between gap-2.5 rounded-[4px] border px-3.5 py-2.5 text-left ${
-                          isCurrent
-                            ? "border-2 border-[var(--safe)] bg-[var(--safe-bg)] text-[var(--safe)]"
-                            : "border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--ink-primary)] hover:border-[var(--border-strong)]"
-                        }`}
-                      >
-                        <div className="min-w-0">
-                          <p className="text-xs font-extrabold truncate">
-                            {idx + 1}. {candidate.shelter.name}
-                          </p>
-                          <p className="text-[11px] opacity-85">
-                            Kapasitas {candidate.shelter.capacity.toLocaleString("id-ID")} jiwa
-                            {candidate.traversesSoftPenalty ? " · Melintasi Abu VONA" : ""}
-                          </p>
-                        </div>
-                        <div className="shrink-0 text-right font-telemetry text-xs font-bold">
-                          <p>{formatDistance(candidate.distanceM)}</p>
-                          <p className="text-[11px] font-medium opacity-85">
-                            {formatDuration(candidate.etaSeconds)}
-                          </p>
-                        </div>
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-            )}
-            {plan && (
-              <p className="font-telemetry text-[11px] text-[var(--ink-secondary)]">
-                {plan.mode === "escape_from_hazard"
-                  ? "Mode Keluar Zona Bahaya"
-                  : plan.mode === "single_target_astar"
-                    ? "A* Target TES Terpilih"
-                    : "Dijkstra Multi-TES"}{" "}
-                · {plan.computeTimeMs.toFixed(1)} ms · {plan.blockedEdgesCount} ruas terblokir
               </p>
             )}
           </div>

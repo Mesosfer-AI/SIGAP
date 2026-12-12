@@ -17,7 +17,9 @@ use tokio::io::{AsyncReadExt, AsyncSeekExt};
 
 use crate::core::error::{AppError, AppResult, ErrorResponse};
 use crate::core::state::AppState;
-use crate::hazard::snapshot::{build_region_pack_manifest, find_region, supported_regions_in_dir};
+use crate::hazard::snapshot::{
+    build_region_pack_manifest, find_region_in_dir, supported_regions_in_dir,
+};
 use crate::models::magma::AreaItem;
 use crate::models::region::{RegionDefinition, RegionPackManifest};
 
@@ -44,12 +46,16 @@ struct PackArchiveBytes(Vec<u8>);
     )
 )]
 pub async fn list_regions(State(state): State<AppState>) -> Json<Vec<RegionDefinition>> {
-    Json(supported_regions_in_dir(&state.config.pack_dir))
+    let mut regions = supported_regions_in_dir(&state.config.pack_dir);
+    for region in &mut regions {
+        region.shelters_count = 0;
+    }
+    Json(regions)
 }
 
 /// Fetch offline region pack manifest.
 ///
-/// Returns curated evacuation shelters, sample OSM road graph data, and local PMTiles
+/// Returns OSM road graph data, official hazard zones, and local PMTiles
 /// availability for a pilot region. Responses include `Cache-Control: public, max-age=300`.
 #[utoipa::path(
     get,
@@ -67,7 +73,8 @@ pub async fn list_regions(State(state): State<AppState>) -> Json<Vec<RegionDefin
                 ("Cache-Control" = String, description = "HTTP cache directive (`public, max-age=300`)")
             )
         ),
-        (status = 404, description = "Unsupported region ID", body = ErrorResponse)
+        (status = 404, description = "Unsupported region ID", body = ErrorResponse),
+        (status = 503, description = "Production road graph is unavailable", body = ErrorResponse)
     )
 )]
 pub async fn get_region_pack(
@@ -132,7 +139,7 @@ pub async fn serve_pack_asset(
     Path(file): Path<String>,
     headers: HeaderMap,
 ) -> AppResult<Response> {
-    let region_id = resolve_pack_region_id(&file)?;
+    let region_id = resolve_pack_region_id(&file, &state.config.pack_dir)?;
     let asset_path = state.config.pack_dir.join(format!("{region_id}.pmtiles"));
 
     let mut file = match tokio::fs::File::open(&asset_path).await {
@@ -261,7 +268,7 @@ pub async fn serve_pack_asset(
     )
 )]
 pub async fn list_provinces(State(state): State<AppState>) -> AppResult<Json<Vec<AreaItem>>> {
-    let provinces = state.magma.fetch_provinces().await?;
+    let provinces = crate::magma::client::with_fresh_magma(state.magma.fetch_provinces()).await?;
     Ok(Json(provinces))
 }
 
@@ -294,13 +301,21 @@ pub async fn list_cities(
     Path(province_id): Path<String>,
 ) -> AppResult<Json<Vec<AreaItem>>> {
     let province_id = validate_province_id(&province_id)?;
-    let cities = state.magma.fetch_cities(province_id).await?;
+    let cities =
+        crate::magma::client::with_fresh_magma(state.magma.fetch_cities(province_id)).await?;
     Ok(Json(cities))
 }
 
 fn build_pack_response(id: &str, pack_dir: &std::path::Path) -> AppResult<Response> {
     let manifest = build_region_pack_manifest(id, pack_dir)
         .ok_or_else(|| AppError::NotFound(format!("unsupported region_id: {id}")))?;
+
+    if !manifest.graph_available_locally {
+        return Err(AppError::ServiceUnavailable(format!(
+            "road graph unavailable for {}",
+            manifest.region_id
+        )));
+    }
 
     let mut response = Json(manifest).into_response();
     response
@@ -310,7 +325,7 @@ fn build_pack_response(id: &str, pack_dir: &std::path::Path) -> AppResult<Respon
     Ok(response)
 }
 
-fn resolve_pack_region_id(file: &str) -> AppResult<String> {
+fn resolve_pack_region_id(file: &str, pack_dir: &std::path::Path) -> AppResult<String> {
     let Some(stem) = file.strip_suffix(".pmtiles") else {
         return Err(AppError::NotFound(format!("pack asset not found: {file}")));
     };
@@ -321,7 +336,7 @@ fn resolve_pack_region_id(file: &str) -> AppResult<String> {
     {
         return Err(AppError::NotFound(format!("pack asset not found: {file}")));
     }
-    let Some(region) = find_region(stem) else {
+    let Some(region) = find_region_in_dir(stem, pack_dir) else {
         return Err(AppError::NotFound(format!("pack asset not found: {file}")));
     };
     if region.region_id != stem {
@@ -420,41 +435,14 @@ mod tests {
         let ids: Vec<&str> = regions.iter().map(|r| r.region_id.as_str()).collect();
 
         assert_eq!(ids, vec!["merapi", "semeru"]);
-        assert!(regions.iter().all(|r| r.shelters_count == 15));
+        assert!(regions.iter().all(|r| r.shelters_count == 0));
     }
 
-    #[tokio::test]
-    async fn build_pack_response_sets_cache_control_and_serializes_manifest() {
+    #[test]
+    fn missing_graph_returns_service_unavailable() {
         let missing_dir = std::env::temp_dir().join(format!("sigap-missing-{}", Uuid::new_v4()));
-        let response = build_pack_response("Merapi", &missing_dir)
-            .expect("merapi pack should resolve case-insensitively");
-
-        assert_eq!(response.status(), StatusCode::OK);
-        assert_eq!(
-            response
-                .headers()
-                .get(CACHE_CONTROL)
-                .and_then(|v| v.to_str().ok()),
-            Some("public, max-age=300")
-        );
-        assert_eq!(
-            response
-                .headers()
-                .get(CONTENT_TYPE)
-                .and_then(|v| v.to_str().ok()),
-            Some("application/json")
-        );
-
-        let bytes = to_bytes(response.into_body(), usize::MAX)
-            .await
-            .expect("response body should be readable");
-        let manifest: RegionPackManifest =
-            serde_json::from_slice(&bytes).expect("body should be valid RegionPackManifest");
-
-        assert_eq!(manifest.region_id, "merapi");
-        assert_eq!(manifest.pmtiles_url, "/packs/merapi.pmtiles");
-        assert!(!manifest.pmtiles_available_locally);
-        assert!(!manifest.shelters.is_empty());
+        let error = build_pack_response("Merapi", &missing_dir).expect_err("missing graph");
+        assert_eq!(error.status_code(), StatusCode::SERVICE_UNAVAILABLE);
     }
 
     #[tokio::test]
@@ -464,6 +452,10 @@ mod tests {
         std::fs::write(temp_dir.join("semeru.pmtiles"), b"pmtiles-stub")
             .expect("pmtiles stub should be written");
 
+        std::fs::write(
+            temp_dir.join("semeru.graph.json"),
+            r#"{"region_id":"semeru","nodes":[{"id":1},{"id":2}],"edges":[{"id":"a","from":1,"to":2}]}"#,
+        ).expect("write graph fixture");
         let result = build_pack_response("semeru", &temp_dir);
         let _ = std::fs::remove_dir_all(&temp_dir);
 
@@ -484,6 +476,52 @@ mod tests {
 
         assert_eq!(manifest.region_id, "semeru");
         assert!(manifest.pmtiles_available_locally);
+    }
+
+    #[tokio::test]
+    async fn production_pack_requires_disk_graph() {
+        let pack_dir = std::env::temp_dir().join(format!("sigap-packs-{}", Uuid::new_v4()));
+        std::fs::create_dir_all(&pack_dir).expect("create production pack fixture");
+
+        let missing = build_pack_response("merapi", &pack_dir)
+            .expect_err("missing graph should block production packs");
+        assert_eq!(missing.status_code(), StatusCode::SERVICE_UNAVAILABLE);
+
+        let graph_path = pack_dir.join("merapi.graph.json");
+        std::fs::write(
+            &graph_path,
+            r#"{"region_id":"merapi","nodes":[],"edges":[]}"#,
+        )
+        .expect("write empty graph");
+        let empty = build_pack_response("merapi", &pack_dir)
+            .expect_err("empty graph should block production packs");
+        assert_eq!(empty.status_code(), StatusCode::SERVICE_UNAVAILABLE);
+
+        std::fs::write(
+            &graph_path,
+            r#"{"region_id":"semeru","nodes":[{"id":1},{"id":2}],"edges":[{"id":"a","from":1,"to":2}]}"#,
+        )
+        .expect("write wrong-region graph");
+        let wrong_region = build_pack_response("merapi", &pack_dir)
+            .expect_err("wrong-region graph should block production packs");
+        assert_eq!(wrong_region.status_code(), StatusCode::SERVICE_UNAVAILABLE);
+
+        std::fs::write(
+            &graph_path,
+            r#"{"region_id":"merapi","nodes":[{"id":1},{"id":2}],"edges":[{"id":"a","from":1,"to":2}]}"#,
+        )
+        .expect("write production graph fixture");
+        let result = build_pack_response("merapi", &pack_dir);
+        let _ = std::fs::remove_dir_all(&pack_dir);
+        let response = result.expect("production pack should accept disk graph");
+        assert_eq!(response.status(), StatusCode::OK);
+        let bytes = to_bytes(response.into_body(), usize::MAX)
+            .await
+            .expect("read production pack");
+        let manifest: RegionPackManifest =
+            serde_json::from_slice(&bytes).expect("deserialize production pack");
+        assert!(manifest.graph_available_locally);
+        assert!(manifest.shelters.is_empty());
     }
 
     #[test]

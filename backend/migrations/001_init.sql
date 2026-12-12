@@ -14,6 +14,18 @@ CREATE TABLE IF NOT EXISTS volunteer_reports (
 CREATE INDEX IF NOT EXISTS idx_volunteer_reports_region_reported_at
     ON volunteer_reports (region_id, reported_at DESC);
 
+CREATE TABLE IF NOT EXISTS evacuation_sites (
+    id UUID PRIMARY KEY,
+    region_id TEXT NOT NULL,
+    proposal JSONB NOT NULL,
+    status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'verified', 'revoked')),
+    valid_until TIMESTAMPTZ,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_evacuation_sites_region_status
+    ON evacuation_sites (region_id, status, created_at DESC);
+
 CREATE TABLE IF NOT EXISTS hazard_snapshots (
     region_id TEXT PRIMARY KEY,
     snapshot_id TEXT NOT NULL,

@@ -8,7 +8,7 @@ use uuid::Uuid;
 use crate::core::error::{AppError, AppResult, ErrorResponse};
 use crate::core::state::AppState;
 use crate::hazard::geometry::is_in_indonesia_bbox;
-use crate::hazard::snapshot::find_region;
+use crate::hazard::snapshot::find_region_in_dir;
 use crate::models::report::{CreateReportRequest, CreateReportResponse, VolunteerReport};
 use crate::storage::postgres::PgStore;
 
@@ -59,7 +59,7 @@ pub async fn create_report(
     State(state): State<AppState>,
     Json(mut req): Json<CreateReportRequest>,
 ) -> AppResult<(StatusCode, Json<CreateReportResponse>)> {
-    let response = create_report_in_store(&state.pg, &mut req).await?;
+    let response = create_report_in_store(&state.pg, &mut req, &state.config.pack_dir).await?;
     Ok((StatusCode::CREATED, Json(response)))
 }
 
@@ -95,7 +95,7 @@ pub async fn list_reports(
     State(state): State<AppState>,
     Query(query): Query<ReportsQuery>,
 ) -> AppResult<Json<Vec<VolunteerReport>>> {
-    let reports = list_reports_from_store(&state.pg, &query).await?;
+    let reports = list_reports_from_store(&state.pg, &query, &state.config.pack_dir).await?;
     Ok(Json(reports))
 }
 
@@ -222,7 +222,7 @@ pub async fn revoke_report(
 }
 
 // Fails closed: no configured token, blank token, missing header, or mismatch all yield 401.
-fn authorize_admin(state: &AppState, headers: &HeaderMap) -> AppResult<()> {
+pub(super) fn authorize_admin(state: &AppState, headers: &HeaderMap) -> AppResult<()> {
     let Some(expected) = state
         .config
         .report_admin_token
@@ -256,8 +256,9 @@ fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
 async fn create_report_in_store(
     pg: &PgStore,
     req: &mut CreateReportRequest,
+    pack_dir: &std::path::Path,
 ) -> AppResult<CreateReportResponse> {
-    validate_and_normalize_report(req)?;
+    validate_and_normalize_report(req, pack_dir)?;
     let saved = pg.insert_report(req).await?;
     Ok(CreateReportResponse {
         accepted: true,
@@ -269,12 +270,16 @@ async fn create_report_in_store(
 async fn list_reports_from_store(
     pg: &PgStore,
     query: &ReportsQuery,
+    pack_dir: &std::path::Path,
 ) -> AppResult<Vec<VolunteerReport>> {
-    let region = resolve_list_region(query.region.as_deref())?;
+    let region = resolve_list_region(query.region.as_deref(), pack_dir)?;
     pg.list_reports(&region).await
 }
 
-fn validate_and_normalize_report(req: &mut CreateReportRequest) -> AppResult<()> {
+fn validate_and_normalize_report(
+    req: &mut CreateReportRequest,
+    pack_dir: &std::path::Path,
+) -> AppResult<()> {
     req.local_id = req.local_id.trim().to_owned();
     req.region_id = req.region_id.trim().to_ascii_lowercase();
     req.note = req.note.trim().to_owned();
@@ -294,7 +299,7 @@ fn validate_and_normalize_report(req: &mut CreateReportRequest) -> AppResult<()>
             "local_id must not contain control characters".to_owned(),
         ));
     }
-    if find_region(&req.region_id).is_none() {
+    if find_region_in_dir(&req.region_id, pack_dir).is_none() {
         return Err(AppError::BadRequest(format!(
             "unsupported region_id: {}",
             req.region_id
@@ -320,12 +325,12 @@ fn validate_and_normalize_report(req: &mut CreateReportRequest) -> AppResult<()>
     Ok(())
 }
 
-fn resolve_list_region(region: Option<&str>) -> AppResult<String> {
+fn resolve_list_region(region: Option<&str>, pack_dir: &std::path::Path) -> AppResult<String> {
     let normalized = region
         .unwrap_or(DEFAULT_REGION_ID)
         .trim()
         .to_ascii_lowercase();
-    let Some(definition) = find_region(&normalized) else {
+    let Some(definition) = find_region_in_dir(&normalized, pack_dir) else {
         return Err(AppError::NotFound(format!(
             "unsupported region: {normalized}"
         )));
@@ -383,7 +388,7 @@ mod tests {
         let store = PgStore::new_in_memory();
 
         let mut first_req = sample_request();
-        let first = create_report_in_store(&store, &mut first_req)
+        let first = create_report_in_store(&store, &mut first_req, std::path::Path::new("."))
             .await
             .expect("valid report should be accepted");
 
@@ -396,7 +401,7 @@ mod tests {
         let mut retry_req = sample_request();
         retry_req.local_id = "dev-001".to_owned();
         retry_req.note = "Different retry payload".to_owned();
-        let retry = create_report_in_store(&store, &mut retry_req)
+        let retry = create_report_in_store(&store, &mut retry_req, std::path::Path::new("."))
             .await
             .expect("idempotent retry should succeed");
 
@@ -404,9 +409,13 @@ mod tests {
         assert_eq!(retry.report_id, first.report_id);
         assert_eq!(retry.status, "unverified_volunteer");
 
-        let listed = list_reports_from_store(&store, &ReportsQuery { region: None })
-            .await
-            .expect("default merapi listing should succeed");
+        let listed = list_reports_from_store(
+            &store,
+            &ReportsQuery { region: None },
+            std::path::Path::new("."),
+        )
+        .await
+        .expect("default merapi listing should succeed");
         assert_eq!(listed.len(), 1);
         assert_eq!(listed[0].report_id, first.report_id);
         assert_eq!(listed[0].local_id, "dev-001");
@@ -422,35 +431,35 @@ mod tests {
 
         let mut empty_local_id = sample_request();
         empty_local_id.local_id = "   ".to_owned();
-        let err = create_report_in_store(&store, &mut empty_local_id)
+        let err = create_report_in_store(&store, &mut empty_local_id, std::path::Path::new("."))
             .await
             .unwrap_err();
         assert_eq!(err.status_code(), StatusCode::BAD_REQUEST);
 
         let mut long_local_id = sample_request();
         long_local_id.local_id = "a".repeat(MAX_LOCAL_ID_CHARS + 1);
-        let err = create_report_in_store(&store, &mut long_local_id)
+        let err = create_report_in_store(&store, &mut long_local_id, std::path::Path::new("."))
             .await
             .unwrap_err();
         assert_eq!(err.status_code(), StatusCode::BAD_REQUEST);
 
         let mut control_local_id = sample_request();
         control_local_id.local_id = "dev\n001".to_owned();
-        let err = create_report_in_store(&store, &mut control_local_id)
+        let err = create_report_in_store(&store, &mut control_local_id, std::path::Path::new("."))
             .await
             .unwrap_err();
         assert_eq!(err.status_code(), StatusCode::BAD_REQUEST);
 
         let mut nul_local_id = sample_request();
         nul_local_id.local_id = "dev-\0-id".to_owned();
-        let err = create_report_in_store(&store, &mut nul_local_id)
+        let err = create_report_in_store(&store, &mut nul_local_id, std::path::Path::new("."))
             .await
             .unwrap_err();
         assert_eq!(err.status_code(), StatusCode::BAD_REQUEST);
 
         let mut unknown_region = sample_request();
         unknown_region.region_id = "agung".to_owned();
-        let err = create_report_in_store(&store, &mut unknown_region)
+        let err = create_report_in_store(&store, &mut unknown_region, std::path::Path::new("."))
             .await
             .unwrap_err();
         assert_eq!(err.status_code(), StatusCode::BAD_REQUEST);
@@ -458,42 +467,42 @@ mod tests {
         let mut outside_bbox = sample_request();
         outside_bbox.lat = 37.77;
         outside_bbox.lng = -122.41;
-        let err = create_report_in_store(&store, &mut outside_bbox)
+        let err = create_report_in_store(&store, &mut outside_bbox, std::path::Path::new("."))
             .await
             .unwrap_err();
         assert_eq!(err.status_code(), StatusCode::BAD_REQUEST);
 
         let mut nan_coords = sample_request();
         nan_coords.lat = f64::NAN;
-        let err = create_report_in_store(&store, &mut nan_coords)
+        let err = create_report_in_store(&store, &mut nan_coords, std::path::Path::new("."))
             .await
             .unwrap_err();
         assert_eq!(err.status_code(), StatusCode::BAD_REQUEST);
 
         let mut pos_inf_coords = sample_request();
         pos_inf_coords.lat = f64::INFINITY;
-        let err = create_report_in_store(&store, &mut pos_inf_coords)
+        let err = create_report_in_store(&store, &mut pos_inf_coords, std::path::Path::new("."))
             .await
             .unwrap_err();
         assert_eq!(err.status_code(), StatusCode::BAD_REQUEST);
 
         let mut neg_inf_coords = sample_request();
         neg_inf_coords.lng = f64::NEG_INFINITY;
-        let err = create_report_in_store(&store, &mut neg_inf_coords)
+        let err = create_report_in_store(&store, &mut neg_inf_coords, std::path::Path::new("."))
             .await
             .unwrap_err();
         assert_eq!(err.status_code(), StatusCode::BAD_REQUEST);
 
         let mut nul_note = sample_request();
         nul_note.note = "Bridge blocked\0here".to_owned();
-        let err = create_report_in_store(&store, &mut nul_note)
+        let err = create_report_in_store(&store, &mut nul_note, std::path::Path::new("."))
             .await
             .unwrap_err();
         assert_eq!(err.status_code(), StatusCode::BAD_REQUEST);
 
         let mut long_note = sample_request();
         long_note.note = "é".repeat(MAX_NOTE_CHARS + 1);
-        let err = create_report_in_store(&store, &mut long_note)
+        let err = create_report_in_store(&store, &mut long_note, std::path::Path::new("."))
             .await
             .unwrap_err();
         assert_eq!(err.status_code(), StatusCode::BAD_REQUEST);
@@ -506,7 +515,7 @@ mod tests {
         req.local_id = format!("  {}  ", "x".repeat(MAX_LOCAL_ID_CHARS));
         req.note = format!("  {}  ", "é".repeat(MAX_NOTE_CHARS));
 
-        let saved = create_report_in_store(&store, &mut req)
+        let saved = create_report_in_store(&store, &mut req, std::path::Path::new("."))
             .await
             .expect("boundary lengths after trimming should be accepted");
         assert!(saved.accepted);
@@ -527,7 +536,7 @@ mod tests {
         let state = AppState::for_tests(config).expect("AppState::for_tests should succeed");
 
         let mut req = sample_request();
-        let report = create_report_in_store(&state.pg, &mut req)
+        let report = create_report_in_store(&state.pg, &mut req, std::path::Path::new("."))
             .await
             .expect("insert report");
         state
@@ -602,7 +611,7 @@ mod tests {
         let mut merapi_req = sample_request();
         merapi_req.local_id = "merapi-1".to_owned();
         merapi_req.region_id = "merapi".to_owned();
-        create_report_in_store(&store, &mut merapi_req)
+        create_report_in_store(&store, &mut merapi_req, std::path::Path::new("."))
             .await
             .expect("insert merapi report");
 
@@ -611,13 +620,17 @@ mod tests {
         semeru_req.region_id = "SEMERU".to_owned();
         semeru_req.lat = -8.108;
         semeru_req.lng = 112.92;
-        create_report_in_store(&store, &mut semeru_req)
+        create_report_in_store(&store, &mut semeru_req, std::path::Path::new("."))
             .await
             .expect("insert semeru report");
 
-        let default_list = list_reports_from_store(&store, &ReportsQuery { region: None })
-            .await
-            .expect("omitted region defaults to merapi");
+        let default_list = list_reports_from_store(
+            &store,
+            &ReportsQuery { region: None },
+            std::path::Path::new("."),
+        )
+        .await
+        .expect("omitted region defaults to merapi");
         assert_eq!(default_list.len(), 1);
         assert_eq!(default_list[0].local_id, "merapi-1");
 
@@ -626,6 +639,7 @@ mod tests {
             &ReportsQuery {
                 region: Some("  Semeru ".to_owned()),
             },
+            std::path::Path::new("."),
         )
         .await
         .expect("mixed-case semeru query should resolve");
@@ -637,6 +651,7 @@ mod tests {
             &ReportsQuery {
                 region: Some("agung".to_owned()),
             },
+            std::path::Path::new("."),
         )
         .await
         .unwrap_err();
@@ -647,6 +662,7 @@ mod tests {
             &ReportsQuery {
                 region: Some("   ".to_owned()),
             },
+            std::path::Path::new("."),
         )
         .await
         .unwrap_err();

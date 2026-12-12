@@ -2,7 +2,6 @@ import { describe, expect, test } from "bun:test";
 import { createPoskoClosureAlert, detectDisasterAlert } from "../utils/disasterAlert";
 import type {
   LocationCheckResponse,
-  SimulationScenario,
   UnifiedHazardSnapshot,
 } from "../types/models";
 
@@ -27,26 +26,6 @@ function makeSnapshot(statusLevel: number, vonaColor: string | null): UnifiedHaz
   };
 }
 
-function makeScenario(action: "HARD_BLOCK" | "SOFT_PENALTY"): SimulationScenario {
-  return {
-    scenario_id: "merapi-eruption-lv4",
-    region_id: "merapi",
-    title: "Erupsi Level IV",
-    description: "Simulasi erupsi besar.",
-    is_simulated: true,
-    hazard_polygons: {
-      type: "FeatureCollection",
-      features: [
-        {
-          type: "Feature",
-          geometry: { type: "Point", coordinates: [110.446, -7.54] },
-          properties: { routing_action: action },
-        },
-      ],
-    },
-  };
-}
-
 function makeKrbLocationCheck(): LocationCheckResponse {
   return {
     lat: -7.54,
@@ -67,27 +46,11 @@ function makeKrbLocationCheck(): LocationCheckResponse {
 }
 
 describe("Offline Disaster Alert Detection", () => {
-  test("prioritizes active simulation scenario over KRB and PVMBG summary", () => {
-    const alert = detectDisasterAlert({
-      regionName: "G. Merapi",
-      snapshot: makeSnapshot(4, "RED"),
-      locationCheck: makeKrbLocationCheck(),
-      activeScenarios: [makeScenario("HARD_BLOCK")],
-      isOffline: true,
-    });
-
-    expect(alert).not.toBeNull();
-    expect(alert?.source).toBe("simulator");
-    expect(alert?.severity).toBe("critical");
-    expect(alert?.offline).toBe(true);
-  });
-
   test("prioritizes official KRB location over PVMBG summary when no simulation is active", () => {
     const alert = detectDisasterAlert({
       regionName: "G. Merapi",
       snapshot: makeSnapshot(3, "ORANGE"),
       locationCheck: makeKrbLocationCheck(),
-      activeScenarios: [],
       isOffline: true,
     });
 
@@ -101,7 +64,6 @@ describe("Offline Disaster Alert Detection", () => {
       regionName: "G. Semeru",
       snapshot: makeSnapshot(3, "ORANGE"),
       locationCheck: null,
-      activeScenarios: [],
       isOffline: false,
     });
 
@@ -111,12 +73,48 @@ describe("Offline Disaster Alert Detection", () => {
     expect(alert?.offline).toBe(false);
   });
 
+  test("automatic refresh deduplicates reports and preserves new notices and escalations", () => {
+    const snapshot = makeSnapshot(3, "ORANGE");
+    snapshot.volcano_summary.last_var_noticenumber = "var-1";
+    snapshot.volcano_summary.vona_notice_id = "vona-1";
+
+    const alertFor = (nextSnapshot: UnifiedHazardSnapshot) => detectDisasterAlert({
+      regionName: "G. Merapi",
+      snapshot: nextSnapshot,
+      locationCheck: null,
+      isOffline: false,
+    });
+    const initial = alertFor(snapshot);
+    const refreshed = {
+      ...snapshot,
+      snapshot_id: "snap-2",
+      generated_at: "2026-12-12T00:10:00Z",
+    };
+
+    expect(initial?.severity).toBe("warning");
+    expect(alertFor(refreshed)?.id).toBe(initial?.id);
+    expect(alertFor({
+      ...refreshed,
+      volcano_summary: { ...snapshot.volcano_summary, last_var_noticenumber: "var-2" },
+    })?.id).not.toBe(initial?.id);
+    expect(alertFor({
+      ...refreshed,
+      volcano_summary: { ...snapshot.volcano_summary, vona_notice_id: "vona-2" },
+    })?.id).not.toBe(initial?.id);
+
+    const escalation = alertFor({
+      ...refreshed,
+      volcano_summary: { ...snapshot.volcano_summary, status_level: 4 },
+    });
+    expect(escalation?.severity).toBe("critical");
+    expect(escalation?.id).not.toBe(initial?.id);
+  });
+
   test("returns null when conditions are normal", () => {
     const alert = detectDisasterAlert({
       regionName: "G. Merapi",
       snapshot: makeSnapshot(2, "YELLOW"),
       locationCheck: null,
-      activeScenarios: [],
       isOffline: true,
     });
 

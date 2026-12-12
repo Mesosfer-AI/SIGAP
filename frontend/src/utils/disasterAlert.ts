@@ -1,11 +1,10 @@
 import type {
   LocationCheckResponse,
-  SimulationScenario,
   UnifiedHazardSnapshot,
 } from "../types/models";
 
 export type DisasterAlertSeverity = "critical" | "warning";
-export type DisasterAlertSource = "pvmbg" | "posko" | "simulator" | "zone" | "test";
+export type DisasterAlertSource = "pvmbg" | "posko" | "zone" | "test";
 
 export interface DisasterAlertEvent {
   id: string;
@@ -21,27 +20,10 @@ export function detectDisasterAlert(params: {
   regionName: string;
   snapshot: UnifiedHazardSnapshot | null;
   locationCheck: LocationCheckResponse | null;
-  activeScenarios: SimulationScenario[];
   isOffline: boolean;
 }): DisasterAlertEvent | null {
-  const { regionName, snapshot, locationCheck, activeScenarios, isOffline } = params;
+  const { regionName, snapshot, locationCheck, isOffline } = params;
   const nowIso = new Date().toISOString();
-
-  if (activeScenarios.length > 0) {
-    const latest = activeScenarios[activeScenarios.length - 1];
-    const firstAction = latest.hazard_polygons.features[0]?.properties?.routing_action;
-    const severity: DisasterAlertSeverity =
-      firstAction === "SOFT_PENALTY" ? "warning" : "critical";
-    return {
-      id: `sim-${latest.scenario_id}`,
-      severity,
-      title: `Peringatan Simulasi Bencana (${regionName}): ${latest.title}`,
-      body: latest.description,
-      source: "simulator",
-      timestamp: nowIso,
-      offline: isOffline,
-    };
-  }
 
   if (locationCheck?.official_krb) {
     const zoneName =
@@ -52,7 +34,7 @@ export function detectDisasterAlert(params: {
       id: `krb-${regionName}-${zoneName}`,
       severity: "critical",
       title: `Posisi di Zona Rawan Bencana (${regionName})`,
-      body: `Lokasi Anda terdeteksi berada di dalam ${zoneName}. Segera aktifkan navigasi evakuasi menuju TES terdekat.`,
+      body: `Lokasi Anda terdeteksi berada di dalam ${zoneName}. Ikuti arahan petugas dan lihat rute keluar zona yang tersedia.`,
       source: "zone",
       timestamp: nowIso,
       offline: isOffline,
@@ -62,20 +44,28 @@ export function detectDisasterAlert(params: {
   const volcano = snapshot?.volcano_summary;
   if (volcano) {
     const vonaColor = volcano.vona_color?.toUpperCase() ?? null;
-    const isHighAlert =
-      volcano.status_level >= 3 || vonaColor === "RED" || vonaColor === "ORANGE";
+    const hasVolcanoAlert = volcano.status_level >= 3;
+    const hasVonaAlert = vonaColor === "RED" || vonaColor === "ORANGE";
 
-    if (isHighAlert) {
+    if (hasVolcanoAlert || hasVonaAlert) {
       const severity: DisasterAlertSeverity =
         volcano.status_level >= 4 || vonaColor === "RED" ? "critical" : "warning";
+      const reportKey = [
+        snapshot.region_id,
+        hasVolcanoAlert ? volcano.status_level : null,
+        hasVolcanoAlert ? volcano.last_var_noticenumber : null,
+        hasVonaAlert ? vonaColor : null,
+        hasVonaAlert ? volcano.vona_notice_id : null,
+      ];
       return {
-        id: `pvmbg-${snapshot.snapshot_id}-${volcano.status_level}-${vonaColor ?? "none"}`,
+        id: `pvmbg-${JSON.stringify(reportKey)}`,
         severity,
-        title: `Status Darurat ${regionName}: ${volcano.status_label}`,
-        body:
-          vonaColor
-            ? `Peringatan resmi MAGMA PVMBG aktif (VONA ${vonaColor}). Siapkan paket offline dan ikuti jalur evakuasi aman.`
-            : "Peringatan resmi MAGMA PVMBG aktif. Pantau arah jalur evakuasi dan titik TES terdekat.",
+        title: hasVolcanoAlert
+          ? `Status ${regionName} · ${volcano.status_label}`
+          : `Peringatan abu vulkanik ${regionName} · VONA ${vonaColor}`,
+        body: hasVonaAlert
+          ? `Data MAGMA PVMBG yang tersedia mencatat VONA ${vonaColor}. Ikuti arahan petugas posko.`
+          : "Pantau pembaruan MAGMA PVMBG dan ikuti arahan petugas posko.",
         source: "pvmbg",
         timestamp: snapshot.generated_at || nowIso,
         offline: isOffline,
@@ -95,7 +85,7 @@ export function createPoskoClosureAlert(
     id: `posko-closed-${regionName}-${closedCount}-${Date.now()}`,
     severity: "critical",
     title: `Penutupan Ruas Jalan Posko (${regionName})`,
-    body: `${closedCount} ruas jalur evakuasi ditutup oleh Posko BPBD. Mesin rute otomatis mengalihkan jalur ke rute aman.`,
+    body: `${closedCount} ruas jalur evakuasi ditutup oleh Posko BPBD. Aplikasi memperbarui rute yang tersedia.`,
     source: "posko",
     timestamp: new Date().toISOString(),
     offline: isOffline,

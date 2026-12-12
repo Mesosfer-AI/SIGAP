@@ -1,10 +1,50 @@
+# SIGAP-Rute. Untuk menjalankan infrastruktur saja, gunakan docker compose up -d postgres redis.
 services:
+  frontend:
+    build:
+      context: ./frontend
+      args:
+        VITE_POSKO_PUBLIC_KEY: ${VITE_POSKO_PUBLIC_KEY:-}
+        VITE_POSKO_URL: ${VITE_POSKO_URL:-}
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${FRONTEND_PORT:-8081}:8080"
+    depends_on:
+      backend:
+        condition: service_healthy
+
+  backend:
+    build: ./backend
+    restart: unless-stopped
+    env_file:
+      - path: ./backend/.env
+        required: false
+    environment:
+      SIGAP_ENV: production
+      BIND_ADDR: 0.0.0.0:8080
+      DATABASE_URL: postgres://sigap:${POSTGRES_PASSWORD:-sigap_dev}@postgres:5432/sigap_rute
+      REDIS_URL: redis://redis:6379
+      REGION_PACK_DIR: /app/data/packs
+    volumes:
+      - ./backend/data/packs:/app/data/packs:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/bff/v1/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+
   postgres:
     image: postgres:17-alpine
     restart: unless-stopped
     environment:
       POSTGRES_USER: sigap
-      POSTGRES_PASSWORD: sigap_dev
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-sigap_dev}
       POSTGRES_DB: sigap_rute
     ports:
       - "127.0.0.1:5432:5432"

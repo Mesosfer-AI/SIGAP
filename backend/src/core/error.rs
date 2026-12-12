@@ -32,6 +32,9 @@ pub enum AppError {
     #[error("upstream error: {0}")]
     Upstream(String),
 
+    #[error("service unavailable: {0}")]
+    ServiceUnavailable(String),
+
     #[error("storage error: {0}")]
     Storage(String),
 
@@ -79,6 +82,7 @@ impl AppError {
             | Self::Unauthorized(_)
             | Self::RateLimited { .. } => Cow::Owned(self.to_string()),
             Self::Upstream(_) => Cow::Borrowed("upstream service error"),
+            Self::ServiceUnavailable(_) => Cow::Borrowed("service unavailable"),
             Self::Storage(_) => Cow::Borrowed("storage error"),
             Self::Internal(_) => Cow::Borrowed("internal server error"),
         }
@@ -97,6 +101,9 @@ impl AppError {
                 Some(*retry_after_secs),
             ),
             Self::Upstream(_) => (StatusCode::BAD_GATEWAY, "UPSTREAM_ERROR", None),
+            Self::ServiceUnavailable(_) => {
+                (StatusCode::SERVICE_UNAVAILABLE, "SERVICE_UNAVAILABLE", None)
+            }
             Self::Storage(_) => (StatusCode::INTERNAL_SERVER_ERROR, "STORAGE_ERROR", None),
             Self::Internal(_) => (StatusCode::INTERNAL_SERVER_ERROR, "INTERNAL_ERROR", None),
         }

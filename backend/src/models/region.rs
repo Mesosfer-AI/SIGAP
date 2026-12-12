@@ -47,6 +47,9 @@ pub struct RegionPackManifest {
     pub bbox: [f64; 4],
     pub pmtiles_url: String,
     pub pmtiles_available_locally: bool,
+    /// Whether the manifest uses a road graph loaded from disk.
+    #[serde(default)]
+    pub graph_available_locally: bool,
     pub shelters: Vec<ShelterItem>,
     /// Sample OSM road network graph JSON used for client-side evacuation routing.
     #[schema(value_type = Object)]

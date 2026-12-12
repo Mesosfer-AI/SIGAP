@@ -56,7 +56,7 @@ export interface OfflinePackStatus {
   hasVectorTiles: boolean;
   vectorTilesBytes: number;
   hasRoadGraph: boolean;
-  sheltersCount: number;
+  hasRegionRoadGraph: boolean;
   hasSnapshot: boolean;
   snapshotGeneratedAt: string | null;
 }
@@ -80,7 +80,7 @@ export async function saveRegionPackOffline(
     pmtiles_available_locally: manifest.pmtiles_available_locally || Boolean(vectorTileBlob),
     pmtiles_bytes: pmtilesBytes,
     graph_bytes: graphBytes,
-    shelters_count: manifest.shelters.length,
+    shelters_count: 0,
     official_krb_zones: manifest.official_krb_zones,
     notes: manifest.notes,
     downloaded_at: now,
@@ -95,13 +95,11 @@ export async function saveRegionPackOffline(
         region_id: manifest.region_id,
         version: manifest.version,
         graph: manifest.road_graph_sample,
+        graph_available_locally: manifest.graph_available_locally,
         saved_at: now,
       });
 
       await db.shelters.where("region_id").equals(manifest.region_id).delete();
-      if (manifest.shelters.length > 0) {
-        await db.shelters.bulkPut(manifest.shelters);
-      }
 
       if (vectorTileBlob) {
         await db.vectorTiles.put({
@@ -133,11 +131,10 @@ export async function deleteRegionPackOffline(regionId: string): Promise<void> {
 }
 
 export async function getRegionPackStatus(regionId: string): Promise<OfflinePackStatus> {
-  const [pack, tiles, graph, sheltersCount, snapshot] = await Promise.all([
+  const [pack, tiles, graph, snapshot] = await Promise.all([
     db.regionPacks.get(regionId),
     db.vectorTiles.get(regionId),
     db.roadGraphs.get(regionId),
-    db.shelters.where("region_id").equals(regionId).count(),
     db.hazardSnapshots.get(regionId),
   ]);
 
@@ -148,7 +145,7 @@ export async function getRegionPackStatus(regionId: string): Promise<OfflinePack
     hasVectorTiles: Boolean(tiles && tiles.byte_length > 0),
     vectorTilesBytes: tiles?.byte_length ?? 0,
     hasRoadGraph: Boolean(graph),
-    sheltersCount,
+    hasRegionRoadGraph: graph?.graph.region_id === regionId && graph.graph_available_locally === true,
     hasSnapshot: Boolean(snapshot),
     snapshotGeneratedAt: snapshot?.generated_at ?? null,
   };
@@ -158,7 +155,9 @@ export async function getCachedSnapshot(
   regionId: string,
 ): Promise<UnifiedHazardSnapshot | null> {
   const record = await db.hazardSnapshots.get(regionId);
-  return record ? record.snapshot : null;
+  return record?.snapshot.uses_reported_inputs
+    ? { ...record.snapshot, delivery: "cached" }
+    : null;
 }
 
 export async function saveSnapshotCache(snapshot: UnifiedHazardSnapshot): Promise<void> {

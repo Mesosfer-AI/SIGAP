@@ -13,6 +13,7 @@ const DEFAULT_SLOW_POLL_SECS: u64 = 1800;
 
 #[derive(Clone)]
 pub struct AppConfig {
+    pub production: bool,
     pub bind_addr: String,
     pub magma_base_url: String,
     pub magma_app_id: Option<String>,
@@ -29,9 +30,18 @@ pub struct AppConfig {
 
 impl AppConfig {
     pub fn from_env() -> Self {
-        dotenvy::dotenv().ok();
+        // Cargo keeps the caller's working directory when using --manifest-path.
+        // Support launches from the workspace root as well as from backend/.
+        if matches!(
+            dotenvy::dotenv(),
+            Err(dotenvy::Error::Io(ref err)) if err.kind() == std::io::ErrorKind::NotFound
+        ) {
+            let _ = dotenvy::from_path("backend/.env");
+        }
 
         Self {
+            production: opt_env("SIGAP_ENV")
+                .is_some_and(|value| value.eq_ignore_ascii_case("production")),
             bind_addr: opt_env("BIND_ADDR").unwrap_or_else(|| DEFAULT_BIND_ADDR.to_owned()),
             magma_base_url: normalize_base_url(opt_env("MAGMA_BASE_URL").as_deref()),
             magma_app_id: opt_env("MAGMA_APP_ID"),
@@ -54,6 +64,7 @@ impl AppConfig {
 
     pub fn default_for_tests() -> Self {
         Self {
+            production: false,
             bind_addr: DEFAULT_BIND_ADDR.to_owned(),
             magma_base_url: DEFAULT_MAGMA_BASE_URL.to_owned(),
             magma_app_id: None,
@@ -73,6 +84,7 @@ impl AppConfig {
 impl fmt::Debug for AppConfig {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("AppConfig")
+            .field("production", &self.production)
             .field("bind_addr", &self.bind_addr)
             .field("magma_base_url", &self.magma_base_url)
             .field("magma_app_id", &self.magma_app_id)

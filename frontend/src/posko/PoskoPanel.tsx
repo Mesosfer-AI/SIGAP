@@ -1,11 +1,15 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { CloseIcon } from "../components/Icons";
+import { SiteReviewPanel } from "../components/SiteReviewPanel";
 import { formatTimestampId } from "../utils/format";
 import { fetchPoskoMessages } from "./lan";
 import { PoskoQrScanner } from "./PoskoQrScanner";
 import type { PoskoUpdate } from "./updates";
 
 interface PoskoPanelProps {
+  regionId: string;
+  isOffline: boolean;
+  onSitesChanged: () => void;
   configured: boolean;
   graphId?: string;
   updates: readonly PoskoUpdate[];
@@ -22,7 +26,7 @@ function initialPoskoAddress(): string {
   }
 }
 
-export function PoskoPanel({ configured, graphId, updates, onMessages, onClose }: PoskoPanelProps) {
+export function PoskoPanel({ regionId, isOffline, onSitesChanged, configured, graphId, updates, onMessages, onClose }: PoskoPanelProps) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [address, setAddress] = useState(initialPoskoAddress);
   const [syncing, setSyncing] = useState(false);
@@ -103,6 +107,7 @@ export function PoskoPanel({ configured, graphId, updates, onMessages, onClose }
           <p className="break-all font-telemetry text-[11px] text-[var(--ink-secondary)]">ID graf {graphId}</p>
         </div>
       )}
+      <SiteReviewPanel key={regionId} regionId={regionId} offline={isOffline} onChanged={onSitesChanged} />
     </dialog>
   );
 }

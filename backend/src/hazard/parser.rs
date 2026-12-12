@@ -191,21 +191,12 @@ pub fn volcano_status_label(status_level: i32) -> &'static str {
         2 => "Level II (Waspada)",
         3 => "Level III (Siaga)",
         4 => "Level IV (Awas)",
-        _ => "Unknown",
-    }
-}
-
-pub fn fallback_radius_for_status(status_level: i32) -> Option<f64> {
-    match status_level {
-        4 => Some(5.0),
-        3 => Some(3.0),
-        2 => Some(1.5),
-        _ => None,
+        _ => "Status belum tersedia",
     }
 }
 
 // CF-03: MAGMA API provides textual recommendations instead of vector polygons.
-pub fn extract_volcano_zones(texts: &[String], status_level: i32) -> ExtractedVolcanoZones {
+pub fn extract_volcano_zones(texts: &[String]) -> ExtractedVolcanoZones {
     let mut circular_radius_km: Option<f64> = None;
     let mut sectors: Vec<ExtractedSector> = Vec::new();
 
@@ -225,10 +216,6 @@ pub fn extract_volcano_zones(texts: &[String], status_level: i32) -> ExtractedVo
                 merge_sector(&mut sectors, sector);
             }
         }
-    }
-
-    if circular_radius_km.is_none() {
-        circular_radius_km = fallback_radius_for_status(status_level);
     }
 
     ExtractedVolcanoZones {
@@ -794,14 +781,8 @@ mod tests {
         assert_eq!(volcano_status_label(2), "Level II (Waspada)");
         assert_eq!(volcano_status_label(3), "Level III (Siaga)");
         assert_eq!(volcano_status_label(4), "Level IV (Awas)");
-        assert_eq!(volcano_status_label(0), "Unknown");
-        assert_eq!(volcano_status_label(9), "Unknown");
-
-        assert_eq!(fallback_radius_for_status(4), Some(5.0));
-        assert_eq!(fallback_radius_for_status(3), Some(3.0));
-        assert_eq!(fallback_radius_for_status(2), Some(1.5));
-        assert_eq!(fallback_radius_for_status(1), None);
-        assert_eq!(fallback_radius_for_status(0), None);
+        assert_eq!(volcano_status_label(0), "Status belum tersedia");
+        assert_eq!(volcano_status_label(9), "Status belum tersedia");
     }
 
     #[test]
@@ -811,7 +792,7 @@ mod tests {
             "2. Tidak beraktivitas dalam radius 5 Km dari kawah/puncak Gunung Api Semeru karena rawan terhadap bahaya lontaran batu (pijar).".to_owned(),
         ];
 
-        let zones = extract_volcano_zones(&texts, 3);
+        let zones = extract_volcano_zones(&texts);
         assert_eq!(zones.circular_radius_km, Some(5.0));
         assert_eq!(zones.sectors.len(), 1);
         assert_close(zones.sectors[0].bearing_deg, 135.0);
@@ -821,7 +802,7 @@ mod tests {
         let single_line = vec![
             "sektor tenggara di sepanjang Besuk Kobokan, sejauh 13 km ... hingga jarak 17 km ... radius 5 Km".to_owned(),
         ];
-        let compact = extract_volcano_zones(&single_line, 3);
+        let compact = extract_volcano_zones(&single_line);
         assert_eq!(compact.circular_radius_km, Some(5.0));
         assert_eq!(compact.sectors.len(), 1);
         assert_close(compact.sectors[0].bearing_deg, 135.0);
@@ -834,7 +815,7 @@ mod tests {
             "1. Potensi bahaya saat ini berupa guguran lava dan awanpanas pada sektor selatan-barat daya meliputi Sungai Boyong sejauh maksimal 5 km, Sungai Bedog, Krasak, Bebeng sejauh maksimal 7 km. Pada sektor tenggara meliputi Sungai Woro sejauh maksimal 3 km dan Sungai Gendol 5 km. Sedangkan lontaran material vulkanik bila terjadi letusan eksplosif dapat menjangkau radius 3 km dari puncak.".to_owned(),
         ];
 
-        let zones = extract_volcano_zones(&texts, 3);
+        let zones = extract_volcano_zones(&texts);
         assert_eq!(zones.circular_radius_km, Some(3.0));
         assert_eq!(zones.sectors.len(), 2);
 
@@ -856,7 +837,7 @@ mod tests {
             "1. Masyarakat di sekitar G. Ibu dan pengunjung/wisatawan agar tidak beraktivitas di dalam radius 2 km dan perluasan sektoral berjarak 3.5 km ke arah bukaan kawah di bagian utara dari kawah aktif G. Ibu.".to_owned(),
         ];
 
-        let zones = extract_volcano_zones(&texts, 2);
+        let zones = extract_volcano_zones(&texts);
         assert_eq!(zones.circular_radius_km, Some(2.0));
         assert_eq!(zones.sectors.len(), 1);
         assert_close(zones.sectors[0].bearing_deg, 0.0);
@@ -869,7 +850,7 @@ mod tests {
         let lewotolok = vec![
             "1. Masyarakat agar tidak beraktivitas di dalam wilayah radius 2 km dan 3 km sektor selatan dan tenggara dari pusat aktivitas G. Ili Lewotolok.".to_owned(),
         ];
-        let lew_zones = extract_volcano_zones(&lewotolok, 2);
+        let lew_zones = extract_volcano_zones(&lewotolok);
         assert_eq!(lew_zones.circular_radius_km, Some(2.0));
         assert_eq!(lew_zones.sectors.len(), 1);
         assert_close(lew_zones.sectors[0].bearing_deg, 157.5);
@@ -878,14 +859,14 @@ mod tests {
         let dempo = vec![
             "tidak mendekati kawah dalam radius 1 km, serta arah bukaan kawah sejauh 2.5 km ke sektor barat laut - utara".to_owned(),
         ];
-        let dem_zones = extract_volcano_zones(&dempo, 2);
+        let dem_zones = extract_volcano_zones(&dempo);
         assert_eq!(dem_zones.circular_radius_km, Some(1.0));
         assert_eq!(dem_zones.sectors.len(), 1);
         assert_close(dem_zones.sectors[0].bearing_deg, 337.5);
         assert_close(dem_zones.sectors[0].radius_km, 2.5);
 
-        let fallback = extract_volcano_zones(&["Masyarakat harap tetap tenang.".to_owned()], 4);
-        assert_eq!(fallback.circular_radius_km, Some(5.0));
+        let fallback = extract_volcano_zones(&["Masyarakat harap tetap tenang.".to_owned()]);
+        assert!(fallback.circular_radius_km.is_none());
         assert!(fallback.sectors.is_empty());
     }
 
@@ -1135,8 +1116,8 @@ mod tests {
         let texts = vec![
             "Masyarakat agar tidak beraktivitas dalam radius 5 km pada sektor tenggara dari puncak.".to_owned(),
         ];
-        let zones = extract_volcano_zones(&texts, 2);
-        assert_eq!(zones.circular_radius_km, Some(1.5));
+        let zones = extract_volcano_zones(&texts);
+        assert!(zones.circular_radius_km.is_none());
         assert_eq!(zones.sectors.len(), 1);
         assert_close(zones.sectors[0].bearing_deg, 135.0);
         assert_close(zones.sectors[0].radius_km, 5.0);
@@ -1145,7 +1126,7 @@ mod tests {
         let ibu = vec![
             "Masyarakat agar tidak beraktivitas di dalam radius 2 km dan perluasan sektoral berjarak 3.5 km ke arah bukaan kawah di bagian utara.".to_owned(),
         ];
-        let ibu_zones = extract_volcano_zones(&ibu, 2);
+        let ibu_zones = extract_volcano_zones(&ibu);
         assert_eq!(ibu_zones.circular_radius_km, Some(2.0));
         assert_eq!(ibu_zones.sectors.len(), 1);
         assert_close(ibu_zones.sectors[0].bearing_deg, 0.0);
@@ -1158,7 +1139,7 @@ mod tests {
             "Masyarakat tidak beraktivitas pada sektor utara, timur laut, dan timur sejauh 4 km."
                 .to_owned(),
         ];
-        let zones = extract_volcano_zones(&texts, 2);
+        let zones = extract_volcano_zones(&texts);
         assert_eq!(zones.sectors.len(), 1);
         assert_close(zones.sectors[0].bearing_deg, 45.0);
         assert_close(zones.sectors[0].half_angle_deg, 57.5);
@@ -1168,7 +1149,7 @@ mod tests {
         let wraparound = vec![
             "Potensi bahaya pada sektor barat laut, utara, dan timur laut sejauh 3 km.".to_owned(),
         ];
-        let wrap_zones = extract_volcano_zones(&wraparound, 2);
+        let wrap_zones = extract_volcano_zones(&wraparound);
         assert_eq!(wrap_zones.sectors.len(), 1);
         assert_close(wrap_zones.sectors[0].bearing_deg, 0.0);
         assert_close(wrap_zones.sectors[0].half_angle_deg, 57.5);

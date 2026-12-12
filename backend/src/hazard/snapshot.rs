@@ -1,3 +1,5 @@
+#[cfg(test)]
+use crate::models::region::{ShelterItem, SimulationScenario};
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock, RwLock};
@@ -13,17 +15,15 @@ use crate::hazard::geometry::{
 };
 use crate::hazard::krb::official_krb_zones;
 use crate::hazard::parser::{
-    GroundMovementClass, ParsedAshPlume, classify_ground_movement, extract_volcano_zones,
-    parse_vona_ash_plume, volcano_status_label,
+    ExtractedVolcanoZones, GroundMovementClass, ParsedAshPlume, classify_ground_movement,
+    extract_volcano_zones, parse_vona_ash_plume, volcano_status_label,
 };
 use crate::hazard::sanitizer::html_to_plain_text;
 use crate::models::magma::{
     CapAlertDetail, GroundMovementItem, PressReleaseItem, VarItem, VenItem, VisualCameraItem,
     VolcanoItem, VonaItem,
 };
-use crate::models::region::{
-    RegionDefinition, RegionPackManifest, ShelterItem, SimulationScenario,
-};
+use crate::models::region::{RegionDefinition, RegionPackManifest};
 use crate::models::snapshot::{
     AdvisoriesAndPress, HazardType, PressReleaseSummary, RoutingAction, UnifiedHazardSnapshot,
     VisualCameraSummary, VolcanoSummary,
@@ -40,9 +40,8 @@ const VONA_SOFT_PENALTY: f64 = 5.0;
 const LOW_STATUS_RADIUS_PENALTY: f64 = 2.5;
 const PRESS_SUMMARY_MAX_CHARS: usize = 280;
 const MAX_PRESS_RELEASES: usize = 10;
-const MAX_FALLBACK_CAMERAS: usize = 6;
 const INACTIVE_CAMERA_LABEL: &str = "Kamera tidak aktif";
-const ACTIVE_CAMERA_LABEL: &str = "Aktif";
+const ACTIVE_CAMERA_LABEL: &str = "Tangkapan terakhir";
 
 #[derive(Debug, Clone, Default)]
 pub struct SnapshotInputs {
@@ -89,7 +88,30 @@ pub fn supported_regions() -> Vec<RegionDefinition> {
 
 pub fn supported_regions_in_dir(pack_dir: &Path) -> Vec<RegionDefinition> {
     let mut regions = supported_regions();
+    if let Ok(entries) = std::fs::read_dir(pack_dir) {
+        let mut additional: Vec<_> = entries
+            .filter_map(Result::ok)
+            .filter_map(|entry| {
+                let name = entry.file_name();
+                let id = name.to_str()?.strip_suffix(".region.json")?;
+                let region = load_region_definition(id, pack_dir)?;
+                crate::hazard::krb::additional_region_krb(&region, pack_dir)?;
+                Some(region)
+            })
+            .collect();
+        additional.sort_by(|a, b| a.name.cmp(&b.name));
+        for region in additional {
+            if !regions.iter().any(|item| {
+                item.region_id == region.region_id
+                    || item.volcano_code.eq_ignore_ascii_case(&region.volcano_code)
+            }) {
+                regions.push(region);
+            }
+        }
+    }
     for region in &mut regions {
+        region.pmtiles_bytes = 0;
+        region.graph_bytes = 0;
         let pmtiles_path = pack_dir.join(format!("{}.pmtiles", region.region_id));
         if let Ok(meta) = std::fs::metadata(&pmtiles_path)
             && meta.is_file()
@@ -113,6 +135,55 @@ pub fn find_region(region_id: &str) -> Option<RegionDefinition> {
         .find(|region| region.region_id == normalized)
 }
 
+pub fn find_region_in_dir(region_id: &str, pack_dir: &Path) -> Option<RegionDefinition> {
+    find_region(region_id).or_else(|| {
+        let region = load_region_definition(&normalize_region_id(region_id), pack_dir)?;
+        crate::hazard::krb::additional_region_krb(&region, pack_dir)?;
+        Some(region)
+    })
+}
+
+fn load_region_definition(id: &str, pack_dir: &Path) -> Option<RegionDefinition> {
+    if id.is_empty()
+        || id.len() > 64
+        || !id
+            .bytes()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'-')
+    {
+        return None;
+    }
+    let path = pack_dir.join(format!("{id}.region.json"));
+    if std::fs::metadata(&path).ok()?.len() > 16_384 {
+        return None;
+    }
+    let region: RegionDefinition = serde_json::from_slice(&std::fs::read(path).ok()?).ok()?;
+    let [west, south, east, north] = region.bbox;
+    if region.region_id != id
+        || region.name.trim().is_empty()
+        || region.version.trim().is_empty()
+        || region.volcano_code.is_empty()
+        || !region
+            .volcano_code
+            .bytes()
+            .all(|ch| ch.is_ascii_uppercase() || ch.is_ascii_digit())
+        || !is_in_bbox(region.center_lat, region.center_lng, region.bbox)
+        || west >= east
+        || south >= north
+        || !crate::hazard::geometry::is_in_indonesia_bbox(south, west)
+        || !crate::hazard::geometry::is_in_indonesia_bbox(north, east)
+    {
+        return None;
+    }
+    for extension in ["graph.json", "krb.geojson"] {
+        let meta = std::fs::metadata(pack_dir.join(format!("{id}.{extension}"))).ok()?;
+        if !meta.is_file() || meta.len() == 0 {
+            return None;
+        }
+    }
+    Some(region)
+}
+
+#[cfg(test)]
 pub fn shelters_for_region(region_id: &str) -> Vec<ShelterItem> {
     match normalize_region_id(region_id).as_str() {
         "merapi" => merapi_shelters(),
@@ -122,34 +193,17 @@ pub fn shelters_for_region(region_id: &str) -> Vec<ShelterItem> {
 }
 
 pub fn build_region_pack_manifest(region_id: &str, pack_dir: &Path) -> Option<RegionPackManifest> {
-    let region = find_region(region_id)?;
+    let region = find_region_in_dir(region_id, pack_dir)?;
     let pmtiles_path = pack_dir.join(format!("{}.pmtiles", region.region_id));
     let pmtiles_available_locally = pmtiles_path.is_file();
     let pmtiles_url = format!("/packs/{}.pmtiles", region.region_id);
-    let graph_file = format!("{}.graph.json", region.region_id);
-    let shelters = shelters_for_region(&region.region_id);
+    let shelters = Vec::new();
     let (road_graph, graph_available_locally) =
         load_road_graph_with_source(&region.region_id, pack_dir);
     let road_graph_sample = (*road_graph).clone();
 
-    let notes = match (pmtiles_available_locally, graph_available_locally) {
-        (true, true) => format!(
-            "Local PMTiles archive is ready at {pmtiles_url} and full OSM road graph ({graph_file}) is provisioned for {} along with curated BPBD shelters.",
-            region.name
-        ),
-        (true, false) => format!(
-            "Local PMTiles archive is ready at {pmtiles_url} for {}; full OSM road graph ({graph_file}) is not yet provisioned, so sample OSM road graph and curated BPBD shelters are included.",
-            region.name
-        ),
-        (false, true) => format!(
-            "PMTiles archive at {pmtiles_url} is not yet provisioned for {}; full OSM road graph ({graph_file}) and curated BPBD shelters are provisioned for immediate Web Worker routing.",
-            region.name
-        ),
-        (false, false) => format!(
-            "PMTiles archive at {pmtiles_url} and full OSM road graph ({graph_file}) are not yet provisioned for {}; sample OSM road graph and curated BPBD shelters are included for immediate Web Worker routing.",
-            region.name
-        ),
-    };
+    let notes =
+        "Regional road graph and official hazard zones for offline zone-exit routing.".to_owned();
 
     Some(RegionPackManifest {
         region_id: region.region_id.clone(),
@@ -158,6 +212,7 @@ pub fn build_region_pack_manifest(region_id: &str, pack_dir: &Path) -> Option<Re
         bbox: region.bbox,
         pmtiles_url,
         pmtiles_available_locally,
+        graph_available_locally,
         shelters,
         road_graph_sample,
         official_krb_zones: official_krb_zones(&region.region_id, pack_dir),
@@ -165,6 +220,7 @@ pub fn build_region_pack_manifest(region_id: &str, pack_dir: &Path) -> Option<Re
     })
 }
 
+#[cfg(test)]
 pub fn simulation_scenarios(region_id: &str) -> Option<Vec<SimulationScenario>> {
     let region = find_region(region_id)?;
     let id = &region.region_id;
@@ -324,10 +380,16 @@ pub fn build_unified_snapshot(
 ) -> AppResult<UnifiedHazardSnapshot> {
     let region = find_region(region_id)
         .ok_or_else(|| AppError::NotFound(format!("unsupported region_id: {region_id}")))?;
+    build_snapshot_for_region(region, inputs)
+}
 
+pub(crate) fn build_snapshot_for_region(
+    region: RegionDefinition,
+    inputs: &SnapshotInputs,
+) -> AppResult<UnifiedHazardSnapshot> {
     let volcano = inputs.volcanoes.iter().find(|v| {
         v.ga_code.eq_ignore_ascii_case(&region.volcano_code)
-            || v.smithsonian_id == Some(region.smithsonian_id)
+            || (region.smithsonian_id > 0 && v.smithsonian_id == Some(region.smithsonian_id))
     });
     let var = inputs.vars.iter().find(|item| {
         item.gunung_api
@@ -356,9 +418,8 @@ pub fn build_unified_snapshot(
         .and_then(|k| k.deskripsi.as_deref());
 
     let recommendations = collect_recommendations(var_report, latest_ven, &matching_caps);
-    let zones = extract_volcano_zones(&recommendations, status_level);
+    let zones = extract_volcano_zones(&recommendations);
 
-    let mut features = Vec::new();
     let volcano_source_endpoint = if latest_ven.is_some() {
         "/api/v2/volcano/ven/latest"
     } else {
@@ -368,86 +429,14 @@ pub fn build_unified_snapshot(
         .and_then(|v| v.iso_datetime.clone())
         .or(var_issued_at);
 
-    if let Some(radius_km) = zones
-        .circular_radius_km
-        .filter(|r| r.is_finite() && *r > 0.0)
-    {
-        let is_hard_block = status_level >= 3 || latest_ven.is_some();
-        let (routing_action, penalty_multiplier, severity) = if is_hard_block {
-            (RoutingAction::HardBlock, Value::Null, "CRITICAL")
-        } else {
-            (
-                RoutingAction::SoftPenalty,
-                json!(LOW_STATUS_RADIUS_PENALTY),
-                "MODERATE",
-            )
-        };
-
-        features.push(make_feature(
-            format!(
-                "hz-{}-radius-{}km",
-                region.volcano_code.to_ascii_lowercase(),
-                format_km_slug(radius_km)
-            ),
-            circle_polygon(volcano_lat, volcano_lng, radius_km, CIRCLE_STEPS),
-            json!({
-                "hazard_type": HazardType::VolcanoExclusionRadius,
-                "routing_action": routing_action,
-                "penalty_multiplier": penalty_multiplier,
-                "severity": severity,
-                "title": format!(
-                    "Radius Bahaya Puncak G. {} ({} km)",
-                    volcano_name,
-                    format_km_display(radius_km)
-                ),
-                "radius_km": radius_km,
-                "source_endpoint": volcano_source_endpoint,
-                "issued_at": &volcano_issued_at,
-                "is_simulated": false
-            }),
-        ));
-    }
-
-    for (idx, sector) in zones.sectors.iter().enumerate() {
-        if !sector.radius_km.is_finite() || sector.radius_km <= 0.0 {
-            continue;
-        }
-        features.push(make_feature(
-            format!(
-                "hz-{}-sector-{}-{}km",
-                region.volcano_code.to_ascii_lowercase(),
-                idx,
-                format_km_slug(sector.radius_km)
-            ),
-            sector_wedge_polygon(
-                volcano_lat,
-                volcano_lng,
-                sector.bearing_deg,
-                sector.half_angle_deg,
-                sector.radius_km,
-                SECTOR_STEPS,
-            ),
-            json!({
-                "hazard_type": HazardType::VolcanoSectorHazard,
-                "routing_action": RoutingAction::HardBlock,
-                "penalty_multiplier": Value::Null,
-                "severity": "CRITICAL",
-                "title": format!(
-                    "Sektor Bahaya {} G. {} ({} km)",
-                    sector.label,
-                    volcano_name,
-                    format_km_display(sector.radius_km)
-                ),
-                "sector_label": &sector.label,
-                "bearing_deg": sector.bearing_deg,
-                "half_angle_deg": sector.half_angle_deg,
-                "radius_km": sector.radius_km,
-                "source_endpoint": volcano_source_endpoint,
-                "issued_at": &volcano_issued_at,
-                "is_simulated": false
-            }),
-        ));
-    }
+    let mut features = recommendation_zone_features(
+        &region.volcano_code,
+        &volcano_name,
+        (volcano_lat, volcano_lng),
+        zones,
+        status_level >= 3 || latest_ven.is_some(),
+        (volcano_source_endpoint, volcano_issued_at.as_deref()),
+    );
 
     for cap in &matching_caps {
         for (idx, circle) in cap.circles.iter().enumerate() {
@@ -504,8 +493,7 @@ pub fn build_unified_snapshot(
             .and_then(|info| Some((info.latitude?, info.longitude?)))
             .filter(|&(lat, lng)| is_in_bbox(lat, lng, region.bbox))
             .unwrap_or((volcano_lat, volcano_lng));
-        let vona_color =
-            normalize_vona_color(&plume_vona.cu_code).unwrap_or_else(|| "ORANGE".to_owned());
+        let vona_color = normalize_vona_color(&plume_vona.cu_code);
 
         features.push(make_feature(
             format!("hz-{}-vona-ash", region.volcano_code.to_ascii_lowercase()),
@@ -525,8 +513,8 @@ pub fn build_unified_snapshot(
                 "vona_color": &vona_color,
                 "noticenumber": &plume_vona.noticenumber,
                 "title": format!(
-                    "Sebaran Abu Vulkanik ke Arah {} (VONA {})",
-                    plume.direction_label, vona_color
+                    "Estimasi Sebaran Abu Vulkanik ke Arah {} (VONA)",
+                    plume.direction_label
                 ),
                 "ash_direction": &plume.direction_label,
                 "ash_height_above_summit_m": plume.ash_height.as_ref().map(|h| h.above_summit_m),
@@ -543,15 +531,28 @@ pub fn build_unified_snapshot(
 
     append_ground_movement_features(&mut features, &inputs.ground_movements, region.bbox);
 
-    let vona_color = latest_vona
-        .and_then(|v| normalize_vona_color(&v.cu_code))
+    let optional_nonempty = |value: &str| {
+        let value = value.trim();
+        (!value.is_empty()).then(|| value.to_owned())
+    };
+    let (vona_color, vona_notice_id) = latest_vona
+        .and_then(|v| {
+            normalize_vona_color(&v.cu_code).map(|color| {
+                let notice_id = optional_nonempty(&v.noticenumber)
+                    .or_else(|| optional_nonempty(&v.uuid))
+                    .or_else(|| v.issued_utc.as_deref().and_then(optional_nonempty));
+                (Some(color), notice_id)
+            })
+        })
         .or_else(|| {
             matching_caps.iter().find_map(|c| {
                 c.aviation_color_code
                     .as_deref()
                     .and_then(normalize_vona_color)
+                    .map(|color| (Some(color), optional_nonempty(&c.identifier)))
             })
-        });
+        })
+        .unwrap_or_default();
 
     let generated_at = Utc::now();
     let snapshot_id = format!(
@@ -570,15 +571,17 @@ pub fn build_unified_snapshot(
         region_id: region.region_id,
         generated_at,
         source: SNAPSHOT_SOURCE.to_owned(),
+        uses_reported_inputs: true,
         volcano_summary: VolcanoSummary {
             ga_code: region.volcano_code,
             smithsonian_id: volcano
                 .and_then(|v| v.smithsonian_id)
-                .or(Some(region.smithsonian_id)),
+                .or_else(|| (region.smithsonian_id > 0).then_some(region.smithsonian_id)),
             name: volcano_name,
             status_level,
             status_label: volcano_status_label(status_level).to_owned(),
             vona_color,
+            vona_notice_id,
             last_var_noticenumber: var_report.and_then(|r| r.noticenumber.clone()),
             official_recommendations: recommendations,
         },
@@ -629,7 +632,7 @@ fn collect_sorted_vonas<'a>(vonas: &'a [VonaItem], region: &RegionDefinition) ->
         .enumerate()
         .filter(|(_, v)| {
             v.code_id.eq_ignore_ascii_case(&region.volcano_code)
-                || v.smithsonian_id == Some(region.smithsonian_id)
+                || (region.smithsonian_id > 0 && v.smithsonian_id == Some(region.smithsonian_id))
         })
         .map(|(idx, v)| (idx, parse_rfc3339_utc(v.issued_utc.as_deref()), v))
         .collect();
@@ -840,7 +843,7 @@ fn resolve_status_level(
             return 1;
         }
     }
-    1
+    0
 }
 
 fn resolve_volcano_coords(
@@ -864,7 +867,99 @@ fn resolve_volcano_coords(
     .unwrap_or((region.center_lat, region.center_lng))
 }
 
-fn collect_recommendations(
+pub(crate) fn recommendation_zone_features(
+    code: &str,
+    volcano_name: &str,
+    (lat, lng): (f64, f64),
+    zones: ExtractedVolcanoZones,
+    is_hard_block: bool,
+    (source_endpoint, issued_at): (&str, Option<&str>),
+) -> Vec<Feature> {
+    let code = code.to_ascii_lowercase();
+    let mut features = Vec::new();
+
+    if let Some(radius_km) = zones
+        .circular_radius_km
+        .filter(|r| r.is_finite() && *r > 0.0)
+    {
+        let (routing_action, penalty_multiplier, severity) = if is_hard_block {
+            (RoutingAction::HardBlock, Value::Null, "CRITICAL")
+        } else {
+            (
+                RoutingAction::SoftPenalty,
+                json!(LOW_STATUS_RADIUS_PENALTY),
+                "MODERATE",
+            )
+        };
+
+        features.push(make_feature(
+            format!("hz-{}-radius-{}km", code, format_km_slug(radius_km)),
+            circle_polygon(lat, lng, radius_km, CIRCLE_STEPS),
+            json!({
+                "hazard_type": HazardType::VolcanoExclusionRadius,
+                "routing_action": routing_action,
+                "penalty_multiplier": penalty_multiplier,
+                "severity": severity,
+                "title": format!(
+                    "Radius Bahaya Puncak G. {} ({} km)",
+                    volcano_name,
+                    format_km_display(radius_km)
+                ),
+                "radius_km": radius_km,
+                "source_endpoint": source_endpoint,
+                "issued_at": issued_at,
+                "geometry_is_approximate": true,
+                "is_simulated": false
+            }),
+        ));
+    }
+
+    for (idx, sector) in zones.sectors.iter().enumerate() {
+        if !sector.radius_km.is_finite() || sector.radius_km <= 0.0 {
+            continue;
+        }
+        features.push(make_feature(
+            format!(
+                "hz-{}-sector-{}-{}km",
+                code,
+                idx,
+                format_km_slug(sector.radius_km)
+            ),
+            sector_wedge_polygon(
+                lat,
+                lng,
+                sector.bearing_deg,
+                sector.half_angle_deg,
+                sector.radius_km,
+                SECTOR_STEPS,
+            ),
+            json!({
+                "hazard_type": HazardType::VolcanoSectorHazard,
+                "routing_action": RoutingAction::HardBlock,
+                "penalty_multiplier": Value::Null,
+                "severity": "CRITICAL",
+                "title": format!(
+                    "Sektor Bahaya {} G. {} ({} km)",
+                    sector.label,
+                    volcano_name,
+                    format_km_display(sector.radius_km)
+                ),
+                "sector_label": &sector.label,
+                "bearing_deg": sector.bearing_deg,
+                "half_angle_deg": sector.half_angle_deg,
+                "radius_km": sector.radius_km,
+                "source_endpoint": source_endpoint,
+                "issued_at": issued_at,
+                "geometry_is_approximate": true,
+                "is_simulated": false
+            }),
+        ));
+    }
+
+    features
+}
+
+pub(crate) fn collect_recommendations(
     var_report: Option<&crate::models::magma::VarReport>,
     latest_ven: Option<&VenItem>,
     matching_caps: &[&CapAlertDetail],
@@ -1041,19 +1136,9 @@ fn build_camera_summaries(
     cameras: &[VisualCameraItem],
     volcano_code: &str,
 ) -> Vec<VisualCameraSummary> {
-    let region_cams: Vec<&VisualCameraItem> = cameras
+    cameras
         .iter()
         .filter(|cam| cam.volcano_code.eq_ignore_ascii_case(volcano_code))
-        .collect();
-
-    let selected: Vec<&VisualCameraItem> = if region_cams.is_empty() {
-        cameras.iter().take(MAX_FALLBACK_CAMERAS).collect()
-    } else {
-        region_cams
-    };
-
-    selected
-        .into_iter()
         .map(|cam| {
             let captured_at = cam
                 .captured_at
@@ -1101,7 +1186,7 @@ fn make_feature(id: String, geometry: Geometry, props: Value) -> Feature {
     }
 }
 
-fn feature_collection_value(features: Vec<Feature>) -> Value {
+pub(crate) fn feature_collection_value(features: Vec<Feature>) -> Value {
     let collection = FeatureCollection {
         bbox: None,
         features,
@@ -1157,6 +1242,7 @@ fn slugify_id(raw: &str) -> String {
     }
 }
 
+#[cfg(test)]
 fn merapi_shelters() -> Vec<ShelterItem> {
     vec![
         ShelterItem {
@@ -1414,6 +1500,7 @@ fn merapi_shelters() -> Vec<ShelterItem> {
     ]
 }
 
+#[cfg(test)]
 fn semeru_shelters() -> Vec<ShelterItem> {
     vec![
         ShelterItem {
@@ -1673,6 +1760,7 @@ fn semeru_shelters() -> Vec<ShelterItem> {
     ]
 }
 
+#[cfg(test)]
 struct SampleNode {
     id: u32,
     lat: f64,
@@ -1681,6 +1769,7 @@ struct SampleNode {
     shelter_id: Option<&'static str>,
 }
 
+#[cfg(test)]
 struct SampleEdge {
     id: &'static str,
     from: u32,
@@ -1698,7 +1787,7 @@ fn disk_graph_cache() -> &'static DiskGraphCache {
 }
 
 fn load_disk_road_graph(normalized_region: &str, pack_dir: &Path) -> Option<Arc<Value>> {
-    let region = find_region(normalized_region)?;
+    let region = find_region_in_dir(normalized_region, pack_dir)?;
     let graph_path = pack_dir.join(format!("{}.graph.json", region.region_id));
     let meta = std::fs::metadata(&graph_path).ok()?;
     if !meta.is_file() {
@@ -1723,7 +1812,7 @@ fn load_disk_road_graph(normalized_region: &str, pack_dir: &Path) -> Option<Arc<
             tracing::warn!(
                 region_id = %region.region_id,
                 error = %err,
-                "failed to read disk road graph; falling back to sample graph"
+                "failed to read disk road graph"
             );
             return None;
         }
@@ -1735,16 +1824,29 @@ fn load_disk_road_graph(normalized_region: &str, pack_dir: &Path) -> Option<Arc<
             tracing::warn!(
                 region_id = %region.region_id,
                 error = %err,
-                "malformed disk road graph JSON; falling back to sample graph"
+                "malformed disk road graph JSON"
             );
             return None;
         }
     };
 
-    if !parsed["nodes"].is_array() || !parsed["edges"].is_array() {
+    if parsed["region_id"].as_str() != Some(region.region_id.as_str()) {
         tracing::warn!(
             region_id = %region.region_id,
-            "disk road graph missing nodes or edges array; falling back to sample graph"
+            "disk road graph region does not match requested region"
+        );
+        return None;
+    }
+
+    let has_records = |key: &str| {
+        parsed[key]
+            .as_array()
+            .is_some_and(|items| !items.is_empty())
+    };
+    if !has_records("nodes") || !has_records("edges") {
+        tracing::warn!(
+            region_id = %region.region_id,
+            "disk road graph has missing or empty nodes or edges"
         );
         return None;
     }
@@ -1757,22 +1859,24 @@ fn load_disk_road_graph(normalized_region: &str, pack_dir: &Path) -> Option<Arc<
     Some(graph)
 }
 
-fn load_road_graph_with_source(region_id: &str, pack_dir: &Path) -> (Arc<Value>, bool) {
+pub(crate) fn load_road_graph_with_source(region_id: &str, pack_dir: &Path) -> (Arc<Value>, bool) {
     let normalized = normalize_region_id(region_id);
     if let Some(graph) = load_disk_road_graph(&normalized, pack_dir) {
         return (graph, true);
     }
-    (Arc::new(sample_road_graph(&normalized)), false)
+    (Arc::new(Value::Null), false)
 }
 
 pub fn road_graph_for_region_in_dir(region_id: &str, pack_dir: &Path) -> Arc<Value> {
     load_road_graph_with_source(region_id, pack_dir).0
 }
 
+#[cfg(test)]
 pub fn road_graph_for_region(region_id: &str) -> Value {
     sample_road_graph(&region_id.trim().to_ascii_lowercase())
 }
 
+#[cfg(test)]
 fn sample_road_graph(region_id: &str) -> Value {
     let (nodes, edges): (&[SampleNode], &[SampleEdge]) = match region_id {
         "merapi" => (MERAPI_SAMPLE_NODES, MERAPI_SAMPLE_EDGES),
@@ -1823,6 +1927,7 @@ fn sample_road_graph(region_id: &str) -> Value {
 }
 
 // Applies a 1.15x curvature factor over straight-line distance so A* heuristics remain admissible.
+#[cfg(test)]
 fn approx_road_length_m(lat1: f64, lng1: f64, lat2: f64, lng2: f64) -> f64 {
     let avg_lat = ((lat1 + lat2) * 0.5).to_radians();
     let dy = (lat2 - lat1) * 111_132.0;
@@ -1830,6 +1935,7 @@ fn approx_road_length_m(lat1: f64, lng1: f64, lat2: f64, lng2: f64) -> f64 {
     (dx.hypot(dy) * 1.15).round().max(50.0)
 }
 
+#[cfg(test)]
 const MERAPI_SAMPLE_NODES: &[SampleNode] = &[
     SampleNode {
         id: 1,
@@ -1917,6 +2023,7 @@ const MERAPI_SAMPLE_NODES: &[SampleNode] = &[
     },
 ];
 
+#[cfg(test)]
 const MERAPI_SAMPLE_EDGES: &[SampleEdge] = &[
     SampleEdge {
         id: "mer-e01",
@@ -2048,6 +2155,7 @@ const MERAPI_SAMPLE_EDGES: &[SampleEdge] = &[
     },
 ];
 
+#[cfg(test)]
 const SEMERU_SAMPLE_NODES: &[SampleNode] = &[
     SampleNode {
         id: 1,
@@ -2135,6 +2243,7 @@ const SEMERU_SAMPLE_NODES: &[SampleNode] = &[
     },
 ];
 
+#[cfg(test)]
 const SEMERU_SAMPLE_EDGES: &[SampleEdge] = &[
     SampleEdge {
         id: "smr-e01",
@@ -2273,6 +2382,26 @@ mod tests {
     }
 
     #[test]
+    fn snapshot_without_region_status_reports_unknown() {
+        let inputs = SnapshotInputs {
+            volcanoes: vec![VolcanoItem {
+                ga_code: "SMR".to_owned(),
+                ga_status: 1,
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+
+        let merapi = build_unified_snapshot("merapi", &inputs).unwrap();
+        assert_eq!(merapi.volcano_summary.status_level, 0);
+        assert_eq!(merapi.volcano_summary.status_label, "Status belum tersedia");
+
+        let semeru = build_unified_snapshot("semeru", &inputs).unwrap();
+        assert_eq!(semeru.volcano_summary.status_level, 1);
+        assert_eq!(semeru.volcano_summary.status_label, "Level I (Normal)");
+    }
+
+    #[test]
     fn merapi_snapshot_builds_zones_cap_vona_and_sanitized_advisories() {
         let long_html = format!(
             "<p class=\"MsoNormal\">Klarifikasi &ndash; {}</p>",
@@ -2389,6 +2518,10 @@ mod tests {
         assert_eq!(
             snapshot.volcano_summary.vona_color.as_deref(),
             Some("ORANGE")
+        );
+        assert_eq!(
+            snapshot.volcano_summary.vona_notice_id.as_deref(),
+            Some("2026MER0010")
         );
         assert_eq!(
             snapshot.volcano_summary.last_var_noticenumber.as_deref(),
@@ -2713,7 +2846,7 @@ mod tests {
     }
 
     #[test]
-    fn status_level_2_without_ven_marks_exclusion_radius_as_soft_penalty() {
+    fn absent_reported_radius_does_not_invent_exclusion_radius() {
         let inputs = SnapshotInputs {
             volcanoes: vec![VolcanoItem {
                 ga_code: "MER".to_owned(),
@@ -2726,12 +2859,11 @@ mod tests {
 
         let snapshot = build_unified_snapshot("merapi", &inputs).expect("snapshot");
         let features = extract_features(&snapshot.hazard_polygons);
-        let radius = features
-            .iter()
-            .find(|f| f["properties"]["hazard_type"] == "VOLCANO_EXCLUSION_RADIUS")
-            .expect("fallback level 2 exclusion radius");
-        assert_eq!(radius["properties"]["routing_action"], "SOFT_PENALTY");
-        assert_eq!(radius["properties"]["penalty_multiplier"], 2.5);
+        assert!(
+            !features
+                .iter()
+                .any(|f| f["properties"]["hazard_type"] == "VOLCANO_EXCLUSION_RADIUS")
+        );
     }
 
     #[test]
@@ -2764,7 +2896,64 @@ mod tests {
     }
 
     #[test]
-    fn region_pack_manifest_checks_local_pmtiles_and_contains_shelters_and_graph() {
+    fn additional_volcano_requires_complete_assets_and_correct_krb_source() {
+        let dir =
+            std::env::temp_dir().join(format!("sigap-region-registry-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir(&dir).unwrap();
+        let write = |name: &str, payload: &Value| {
+            std::fs::write(dir.join(name), serde_json::to_vec(payload).unwrap()).unwrap();
+        };
+        write(
+            "awu.region.json",
+            &json!({
+                "region_id":"awu", "name":"Awu", "volcano_code":"AWU", "smithsonian_id":0,
+                "center_lat":3.682, "center_lng":125.45, "bbox":[125.3,3.55,125.7,3.85],
+                "version":"test-only", "pmtiles_bytes":0, "graph_bytes":0, "shelters_count":0
+            }),
+        );
+        assert!(find_region_in_dir("awu", &dir).is_none());
+        write(
+            "awu.graph.json",
+            &json!({"region_id":"awu","nodes":[{"id":1},{"id":2}],"edges":[{"id":"a","from":1,"to":2}]}),
+        );
+        let geometry = json!({"type":"Polygon","coordinates":[[[125.40,3.60],[125.50,3.60],[125.50,3.70],[125.40,3.60]]]});
+        let mut zones = json!({
+            "type":"FeatureCollection", "source":"https://example.test/invalid", "edition":2016,
+            "features":[
+                {"type":"Feature","geometry":geometry,"properties":{"namobj":"Awu","indga":2}},
+                {"type":"Feature","geometry":geometry,"properties":{"namobj":"Awu","indga":3}}
+            ]
+        });
+        write("awu.krb.geojson", &zones);
+        assert!(find_region_in_dir("awu", &dir).is_none());
+
+        zones["source"] =
+            json!("https://vsi.esdm.go.id/portalmbg/api/download-asset/ga/krb/vector/AWU");
+        write("awu.krb.geojson", &zones);
+        assert!(
+            supported_regions_in_dir(&dir)
+                .iter()
+                .any(|r| r.region_id == "awu")
+        );
+        let manifest = build_region_pack_manifest("awu", &dir).unwrap();
+        assert!(manifest.graph_available_locally);
+        assert!(manifest.official_krb_zones.is_some());
+        assert!(!manifest.pmtiles_available_locally);
+        let region = find_region_in_dir("AWU", &dir).unwrap();
+        assert_eq!(
+            build_snapshot_for_region(region, &SnapshotInputs::default())
+                .unwrap()
+                .region_id,
+            "awu"
+        );
+        for file in ["awu.region.json", "awu.krb.geojson", "awu.graph.json"] {
+            std::fs::remove_file(dir.join(file)).unwrap();
+        }
+        std::fs::remove_dir(dir).unwrap();
+    }
+
+    #[test]
+    fn region_pack_manifest_reports_local_assets_without_sample_shelters() {
         let regions = supported_regions();
         assert_eq!(regions.len(), 2);
 
@@ -2815,25 +3004,13 @@ mod tests {
 
         let missing = build_region_pack_manifest("merapi", &tmp_dir).expect("merapi manifest");
         assert!(!missing.pmtiles_available_locally);
-        assert!(missing.notes.contains("/packs/merapi.pmtiles"));
-        assert!(missing.notes.contains("merapi.graph.json"));
+        assert_eq!(missing.pmtiles_url, "/packs/merapi.pmtiles");
         assert!(
             !missing.notes.contains(tmp_dir.to_string_lossy().as_ref()),
             "manifest notes must not expose host filesystem paths"
         );
-        assert_eq!(missing.shelters.len(), 15);
-        assert!(
-            missing.road_graph_sample["nodes"]
-                .as_array()
-                .is_some_and(|n| n.len() >= 10)
-        );
-        let edges = missing.road_graph_sample["edges"]
-            .as_array()
-            .expect("sample graph edges");
-        assert!(!edges.is_empty());
-        assert!(edges[0]["highway_type"].is_string());
-        assert!(edges[0]["length_m"].as_f64().is_some_and(|v| v > 0.0));
-        assert!(edges[0]["speed_mps"].as_f64().is_some_and(|v| v > 0.0));
+        assert!(missing.shelters.is_empty());
+        assert!(missing.road_graph_sample.is_null());
 
         let pmtiles_payload = b"PMTiles\x03mock-archive";
         let custom_graph = json!({
@@ -2873,7 +3050,7 @@ mod tests {
 
         let present = build_region_pack_manifest("merapi", &tmp_dir).expect("merapi manifest");
         assert!(present.pmtiles_available_locally);
-        assert!(present.notes.contains("merapi.graph.json"));
+        assert!(present.graph_available_locally);
         assert!(!present.notes.contains(tmp_dir.to_string_lossy().as_ref()));
         assert_eq!(present.road_graph_sample["edges"][0]["id"], "disk-e1");
 
@@ -2885,12 +3062,7 @@ mod tests {
         // Malformed graph JSON falls back to the sample graph without failing.
         std::fs::write(tmp_dir.join("semeru.graph.json"), b"{not valid json")
             .expect("write malformed graph");
-        let fallback_semeru = road_graph_for_region_in_dir("semeru", &tmp_dir);
-        assert!(
-            fallback_semeru["edges"]
-                .as_array()
-                .is_some_and(|edges| !edges.is_empty())
-        );
+        assert!(road_graph_for_region_in_dir("semeru", &tmp_dir).is_null());
 
         let _ = std::fs::remove_dir_all(&tmp_dir);
     }
@@ -3042,7 +3214,10 @@ mod tests {
                     }),
                     elevation: Some(2968.0),
                 },
-                laporan_terakhir: None,
+                laporan_terakhir: Some(VarReport {
+                    rekomendasi: vec!["Dilarang beraktivitas dalam radius 3 km dari puncak.".to_owned()],
+                    ..Default::default()
+                }),
             }],
             vonas: vec![VonaItem {
                 noticenumber: "2026MER0020".to_owned(),

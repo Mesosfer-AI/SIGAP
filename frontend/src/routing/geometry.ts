@@ -39,6 +39,7 @@ export interface IndexedPolygon {
 export interface ActiveHazard {
   id: string;
   hazardType: string;
+  krbLevel?: number;
   title: string;
   action: "HARD_BLOCK" | "SOFT_PENALTY";
   penaltyMultiplier: number;
@@ -563,6 +564,7 @@ export function parseActiveHazards(
     | readonly (GeoJsonFeatureCollection | null | undefined)[]
     | null
     | undefined,
+  includeInformationalKrb = false,
 ): ActiveHazard[] {
   if (!input) {
     return [];
@@ -580,7 +582,8 @@ export function parseActiveHazards(
       if (!props) {
         continue;
       }
-      const action = props.routing_action;
+      const action = includeInformationalKrb && props.hazard_type === OFFICIAL_VOLCANO_KRB &&
+        props.routing_action === "INFO_ONLY" ? "SOFT_PENALTY" : props.routing_action;
       if (action !== "HARD_BLOCK" && action !== "SOFT_PENALTY") {
         continue;
       }
@@ -625,6 +628,10 @@ export function parseActiveHazards(
       hazards.push({
         id,
         hazardType,
+        krbLevel: hazardType === OFFICIAL_VOLCANO_KRB && typeof props.krb_level === "number"
+          && Number.isInteger(props.krb_level) && props.krb_level >= 1 && props.krb_level <= 3
+          ? props.krb_level
+          : undefined,
         title,
         action,
         penaltyMultiplier,
@@ -715,6 +722,7 @@ export class HazardSpatialIndex {
     maxLat: number,
     downgradedHardBlockIds?: ReadonlySet<string>,
     escapePenaltyMultiplier = 100.0,
+    strictEgress = false,
   ): PolylineHazardClassification {
     const b = this.bounds;
     if (
@@ -766,6 +774,8 @@ export class HazardSpatialIndex {
         return false;
       }
       let hit = false;
+      let egressDirections = 3;
+      const strictExit = strictEgress && downgradedHardBlockIds?.has(hazard.id);
       for (let pIdx = 0; pIdx < hazard.polygons.length; pIdx += 1) {
         const poly = hazard.polygons[pIdx];
         const pa = poly.aabb;
@@ -777,7 +787,8 @@ export class HazardSpatialIndex {
           polylineIntersectsPolygon(coords, poly.rings, poly.latitudeIndexes)
         ) {
           hit = true;
-          break;
+          if (!strictExit) break;
+          egressDirections &= getOutwardDirections(coords, poly);
         }
       }
       if (!hit) {
@@ -786,7 +797,9 @@ export class HazardSpatialIndex {
 
       if (hazard.action === "HARD_BLOCK") {
         if (downgradedHardBlockIds && downgradedHardBlockIds.has(hazard.id)) {
-          if (hazard.hazardType === OFFICIAL_VOLCANO_KRB) {
+          if (strictExit) {
+            state.egressDirections = (state.egressDirections ?? 3) & egressDirections;
+          } else if (hazard.hazardType === OFFICIAL_VOLCANO_KRB) {
             const [fromLng, fromLat] = coords[0];
             const [toLng, toLat] = coords[coords.length - 1];
             const fromInside = hazard.polygons.some((polygon) => containsPoint(polygon, fromLat, fromLng));
@@ -917,15 +930,22 @@ export function findContainingHardBlockIds(
   lng: number,
   hazards: readonly ActiveHazard[],
 ): string[] {
+  return findContainingHazardIds(lat, lng, hazards, true);
+}
+
+export function findContainingHazardIds(
+  lat: number,
+  lng: number,
+  hazards: readonly ActiveHazard[],
+  hardBlocksOnly = false,
+): string[] {
   if (!Number.isFinite(lat) || !Number.isFinite(lng) || hazards.length === 0) {
     return [];
   }
   const ids: string[] = [];
   for (let i = 0; i < hazards.length; i += 1) {
     const hazard = hazards[i];
-    if (hazard.action !== "HARD_BLOCK") {
-      continue;
-    }
+    if (hardBlocksOnly && hazard.action !== "HARD_BLOCK") continue;
     const env = hazard.envelope;
     if (
       lng < env.minLng - BOUNDARY_EPS_DEG ||
@@ -940,6 +960,46 @@ export function findContainingHardBlockIds(
     }
   }
   return ids;
+}
+
+function getOutwardDirections(coords: readonly Position[], polygon: IndexedPolygon): number {
+  let fromInside = containsPoint(polygon, coords[0][1], coords[0][0]);
+  let directions = 3;
+  for (let i = 1; i < coords.length; i += 1) {
+    const from = coords[i - 1];
+    const to = coords[i];
+    if (from[0] === to[0] && from[1] === to[1]) continue;
+    const toInside = containsPoint(polygon, to[1], to[0]);
+    const maxContacts = Number(fromInside !== toInside);
+    let contacts = 0;
+    for (let ringIndex = 0; ringIndex < polygon.rings.length; ringIndex += 1) {
+      const ring = polygon.rings[ringIndex];
+      const latitudeIndex = polygon.latitudeIndexes[ringIndex];
+      if (!latitudeIndex) {
+        for (let j = 1; j < ring.length; j += 1) {
+          if (segmentsCross(from, to, ring[j - 1], ring[j]) && ++contacts > maxContacts) return 0;
+        }
+        continue;
+      }
+      const slack = 1e-6 * Math.max(latitudeIndex.maxSpan, Math.abs(from[0] - to[0]), Math.abs(from[1] - to[1]));
+      const first = latitudeBin(Math.min(from[1], to[1]) - slack, latitudeIndex);
+      const last = latitudeBin(Math.max(from[1], to[1]) + slack, latitudeIndex);
+      const visited = new Set<number>();
+      for (let bin = first; bin <= last; bin += 1) {
+        for (const j of latitudeIndex.bins[bin]) {
+          if (visited.has(j)) continue;
+          visited.add(j);
+          if (segmentsCross(from, to, ring[j], ring[j + 1]) && ++contacts > maxContacts) return 0;
+        }
+      }
+    }
+    if (fromInside !== toInside) {
+      directions &= fromInside ? 1 : 2;
+      if (directions === 0) return 0;
+    }
+    fromInside = toInside;
+  }
+  return directions;
 }
 
 function containsPoint(polygon: IndexedPolygon, lat: number, lng: number): boolean {

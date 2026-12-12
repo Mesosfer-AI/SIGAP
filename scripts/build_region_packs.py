@@ -11,6 +11,7 @@ import json
 import math
 import os
 from pathlib import Path
+import re
 import shutil
 import ssl
 import subprocess
@@ -608,9 +609,12 @@ def polyline_length_m(coords: list[list[float]]) -> float:
 def fetch_overpass_osm(
     opener: urllib.request.OpenerDirector, region: RegionSpec
 ) -> dict[str, Any]:
+    query_timeout = int(os.environ.get("SIGAP_OVERPASS_TIMEOUT_SECONDS", str(OVERPASS_TIMEOUT_S)))
+    if not 20 <= query_timeout <= OVERPASS_TIMEOUT_S:
+        raise ValueError("SIGAP_OVERPASS_TIMEOUT_SECONDS must be between 20 and 120")
     min_lng, min_lat, max_lng, max_lat = region.bbox
     query = (
-        f"[out:json][timeout:{OVERPASS_TIMEOUT_S}];\n"
+        f"[out:json][timeout:{query_timeout}];\n"
         "(\n"
         '  way["highway"~"^(trunk|trunk_link|primary|primary_link|secondary|secondary_link|'
         f'tertiary|tertiary_link|unclassified)$"]({min_lat},{min_lng},{max_lat},{max_lng});\n'
@@ -636,11 +640,11 @@ def fetch_overpass_osm(
                 mirror,
                 data=body,
                 headers=headers,
-                timeout=OVERPASS_TIMEOUT_S + 20,
+                timeout=query_timeout + 20,
             )
             payload = json.loads(raw)
             elements = payload.get("elements")
-            if isinstance(elements, list) and elements:
+            if isinstance(elements, list) and elements and not payload.get("remark"):
                 print(f"[osm:{region.region_id}] received {len(elements)} elements from {mirror}")
                 return payload
             remark = payload.get("remark", "empty elements list")
@@ -1033,7 +1037,7 @@ def build_region_graph(
     finally:
         tmp_path.unlink(missing_ok=True)
 
-    max_snap = max(snapped, key=lambda item: item[2])
+    max_snap = max(snapped, key=lambda item: item[2], default=None)
     return {
         "path": out_path,
         "bytes": len(encoded),
@@ -1044,8 +1048,8 @@ def build_region_graph(
         "components": comp_sizes,
         "shelters_snapped": len(snapped),
         "shelters_total": len(region.shelters),
-        "max_snap_shelter": max_snap[0],
-        "max_snap_m": max_snap[2],
+        "max_snap_shelter": max_snap[0] if max_snap else None,
+        "max_snap_m": max_snap[2] if max_snap else None,
     }
 
 
@@ -1057,10 +1061,10 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     parser.add_argument(
         "--regions",
         nargs="+",
-        choices=sorted(REGIONS.keys()),
         default=["merapi", "semeru"],
-        help="Regions to build (default: merapi semeru).",
+        help="Region IDs to build, or 'all' for every loaded definition (default: merapi semeru).",
     )
+    parser.add_argument("--definitions", type=Path, help="Directory of additional *.region.json definitions.")
     parser.add_argument(
         "--output-dir",
         type=Path,
@@ -1088,6 +1092,29 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
 
 def main(argv: list[str] | None = None) -> int:
     args = parse_args(sys.argv[1:] if argv is None else argv)
+    regions = dict(REGIONS)
+    if args.definitions:
+        if not args.definitions.is_dir():
+            raise SystemExit(f"Region definition directory is missing: {args.definitions}")
+        for path in sorted(args.definitions.glob("*.region.json")):
+            data = json.loads(path.read_text(encoding="utf-8"))
+            region_id = data["region_id"]
+            if not re.fullmatch(r"[a-z0-9-]{1,64}", region_id) or path.name != f"{region_id}.region.json":
+                raise SystemExit(f"Invalid region ID in {path.name}")
+            if region_id in regions:
+                raise SystemExit(f"Duplicate region definition: {region_id}")
+            west, south, east, north = bbox = tuple(map(float, data["bbox"]))
+            lat, lng = float(data["center_lat"]), float(data["center_lng"])
+            if not (94.5 <= west <= lng <= east <= 141.5 and -11.5 <= south <= lat <= north <= 6.5
+                    and west < east and south < north):
+                raise SystemExit(f"Invalid bounds or summit coordinate in {path.name}")
+            regions[region_id] = RegionSpec(region_id, region_id, bbox, lat, lng, ())
+
+    if args.regions == ["all"]:
+        args.regions = sorted(regions)
+    unknown = set(args.regions) - regions.keys()
+    if unknown:
+        raise SystemExit(f"Unknown region IDs: {', '.join(sorted(unknown))}")
     args.output_dir.mkdir(parents=True, exist_ok=True)
 
     ssl_ctx = build_ssl_context()
@@ -1102,14 +1129,14 @@ def main(argv: list[str] | None = None) -> int:
         print(f"[pmtiles] using Protomaps build {build_key} via {pmtiles_exe}")
         with ProtomapsRelayServer(opener, build_key) as local_url:
             for region_id in args.regions:
-                region = REGIONS[region_id]
+                region = regions[region_id]
                 pmtiles_results[region_id] = extract_pmtiles_region(
                     pmtiles_exe, local_url, region, args.output_dir, args.maxzoom
                 )
 
     if not args.skip_graphs:
         for region_id in args.regions:
-            region = REGIONS[region_id]
+            region = regions[region_id]
             graph_results[region_id] = build_region_graph(opener, region, args.output_dir)
 
     print("\nBuild Summary")
@@ -1127,10 +1154,11 @@ def main(argv: list[str] | None = None) -> int:
                 f"\n[{region_id}.graph.json] {info['bytes']:,} bytes ({mb:.2f} MB) | "
                 f"ways={info['ways']:,} -> segments={info['raw_segments']:,} -> "
                 f"nodes={info['nodes']:,}, edges={info['edges']:,} | "
-                f"components={info['components'][:5]} (total {len(info['components'])}) | "
-                f"shelters={info['shelters_snapped']}/{info['shelters_total']} "
-                f"(max snap {info['max_snap_m']:.1f} m at {info['max_snap_shelter']})"
+                f"components={info['components'][:5]} (total {len(info['components'])})"
             )
+            if info["max_snap_m"] is not None:
+                print(f"  shelters={info['shelters_snapped']}/{info['shelters_total']} "
+                      f"(max snap {info['max_snap_m']:.1f} m at {info['max_snap_shelter']})")
 
     return 0
 

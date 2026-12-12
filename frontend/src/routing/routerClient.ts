@@ -3,11 +3,14 @@ import type {
   GeoJsonFeatureCollection,
   RoadGraph,
   ShelterItem,
+  ZoneExitPlan,
 } from "../types/models";
 import {
   type CompiledRoadGraph,
   compileRoadGraph,
   computeEvacuationPlan,
+  computeZoneExitPlan,
+  type ZoneExitRouteOptions,
 } from "./dijkstraAStar";
 import { parseActiveHazards } from "./geometry";
 import type {
@@ -25,6 +28,7 @@ export interface LoadGraphResult {
 export interface FindRouteParams {
   startLat: number;
   startLng: number;
+  maxStartSnapDistanceM?: number;
   shelters: ShelterItem[];
   hazardCollections: (GeoJsonFeatureCollection | null | undefined)[];
   targetShelterId?: string | null;
@@ -134,6 +138,7 @@ export class OfflineRouterClient {
       return computeEvacuationPlan(this.fallbackGraph, hazards, {
         startLat: params.startLat,
         startLng: params.startLng,
+        maxStartSnapDistanceM: params.maxStartSnapDistanceM,
         shelters: params.shelters,
         targetShelterId: params.targetShelterId,
         previousEdgeIds: params.previousEdgeIds,
@@ -149,6 +154,7 @@ export class OfflineRouterClient {
       type: "FIND_ROUTE",
       startLat: params.startLat,
       startLng: params.startLng,
+      maxStartSnapDistanceM: params.maxStartSnapDistanceM,
       shelters: params.shelters,
       hazardCollections: params.hazardCollections,
       targetShelterId: params.targetShelterId,
@@ -159,6 +165,19 @@ export class OfflineRouterClient {
     if (response.type !== "FIND_ROUTE_OK") {
       throw new Error("Respons perhitungan rute evakuasi tidak valid.");
     }
+    return response.result;
+  }
+
+  async findZoneExit(
+    options: ZoneExitRouteOptions,
+    hazardCollections: FindRouteParams["hazardCollections"],
+  ): Promise<ZoneExitPlan> {
+    if (!this.ensureWorker()) {
+      if (!this.fallbackGraph) throw new Error("Graf jalan wilayah belum dimuat ke mesin routing.");
+      return computeZoneExitPlan(this.fallbackGraph, parseActiveHazards(hazardCollections, true), options);
+    }
+    const response = await this.send({ id: this.nextId++, type: "FIND_ZONE_EXIT", options, hazardCollections });
+    if (response.type !== "FIND_ZONE_EXIT_OK") throw new Error("Respons perhitungan rute keluar zona tidak valid.");
     return response.result;
   }
 
