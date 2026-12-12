@@ -118,17 +118,6 @@ bun test
 bun run build
 ```
 
-## Pemecahan masalah
-
-| Gejala | Yang perlu diperiksa |
-| --- | --- |
-| Backend gagal menyala atau MAGMA mengembalikan 401 | Periksa kedua kredensial di `backend/.env`. Setelah mengubahnya, jalankan `docker compose up -d --force-recreate backend`. |
-| Peta muncul tanpa rute | Periksa posisi awal, ketersediaan zona, dan koneksi ke layanan jalan. Titik di luar zona tidak memicu pencarian jalan keluar. |
-| Paket tidak bisa diunduh | Pastikan kedua file wilayah tersedia di `backend/data/packs/` dan dapat dibaca container. |
-| Data terlambat diperbarui | Cek `last_sync_at` di endpoint kesehatan dan jalankan `docker compose logs --tail 50 backend`. |
-
-Gunakan `docker compose down` untuk menghentikan seluruh layanan tanpa menghapus volume data.
-
 ## Keamanan
 
 Laporkan kerentanan secara privat sesuai [kebijakan keamanan](SECURITY.md). Jangan unggah token, koordinat pengguna, atau detail kerentanan ke issue publik. Lihat [laporan audit dependensi](docs/compliance/AUDIT.md) untuk cakupan pemeriksaan dan temuan yang masih terbuka.
