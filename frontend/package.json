@@ -1,6 +1,7 @@
 {
   "name": "sigap-rute-web",
   "private": true,
+  "license": "MIT",
   "version": "0.1.0",
   "type": "module",
   "scripts": {
@@ -30,5 +31,8 @@
     "typescript": "^5.7.3",
     "vite": "^8.4.2",
     "vite-plugin-pwa": "^2.0.0"
+  },
+  "overrides": {
+    "glob": "15.0.3"
   }
 }

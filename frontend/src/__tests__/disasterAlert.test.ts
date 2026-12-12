@@ -56,6 +56,11 @@ describe("Offline Disaster Alert Detection", () => {
 
     expect(alert).not.toBeNull();
     expect(alert?.source).toBe("zone");
+    expect(alert?.timestamp).toBe(makeSnapshot(3, "ORANGE").generated_at);
+    expect(detectDisasterAlert({
+      regionName: "Merapi", snapshot: null,
+      locationCheck: makeKrbLocationCheck(), isOffline: true,
+    })?.timestamp).toBeNull();
     expect(alert?.severity).toBe("critical");
   });
 

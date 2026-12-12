@@ -87,7 +87,6 @@ impl fmt::Debug for AppConfig {
             .field("production", &self.production)
             .field("bind_addr", &self.bind_addr)
             .field("magma_base_url", &self.magma_base_url)
-            .field("magma_app_id", &self.magma_app_id)
             .field("magma_secret_key", &redact_opt(&self.magma_secret_key))
             .field("report_admin_token", &redact_opt(&self.report_admin_token))
             .field("database_url", &redact_opt(&self.database_url))
@@ -228,7 +227,7 @@ mod tests {
         assert!(!populated_debug.contains("redis_secret_pw"));
         assert!(!populated_debug.contains("db.internal"));
         assert!(!populated_debug.contains("cache.internal"));
-        assert!(populated_debug.contains("magma_app_id: Some(\"public-app-id\")"));
+        assert!(!populated_debug.contains("public-app-id"));
         assert!(populated_debug.contains("magma_secret_key: Some(\"[REDACTED]\")"));
         assert!(populated_debug.contains("report_admin_token: Some(\"[REDACTED]\")"));
         assert!(populated_debug.contains("database_url: Some(\"[REDACTED]\")"));

@@ -340,7 +340,7 @@ fn resolve_list_region(region: Option<&str>, pack_dir: &std::path::Path) -> AppR
 
 #[cfg(test)]
 mod tests {
-    use chrono::{TimeZone, Utc};
+    use jiff::Timestamp;
 
     use super::*;
     use crate::models::report::{ReportCategory, VOLUNTEER_SOURCE_BADGE};
@@ -353,10 +353,7 @@ mod tests {
             lng: 110.446,
             category: ReportCategory::AliranLahar,
             note: "  Bridge flooded by cold lahar  ".to_owned(),
-            reported_at: Utc
-                .with_ymd_and_hms(2026, 12, 10, 8, 30, 0)
-                .single()
-                .expect("valid utc timestamp"),
+            reported_at: "2026-12-10T08:30:00Z".parse::<Timestamp>().unwrap(),
         }
     }
 

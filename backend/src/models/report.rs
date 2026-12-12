@@ -1,4 +1,4 @@
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 use uuid::Uuid;
@@ -75,7 +75,8 @@ pub struct CreateReportRequest {
     pub note: String,
     /// UTC timestamp when the volunteer captured the observation.
     #[schema(example = "2026-12-10T08:30:00Z")]
-    pub reported_at: DateTime<Utc>,
+    #[schema(value_type = String, format = DateTime)]
+    pub reported_at: Timestamp,
 }
 
 /// Response returned after accepting or deduplicating a volunteer report.
@@ -98,7 +99,8 @@ pub struct VolunteerReport {
     pub note: String,
     pub status: String,
     pub source_badge: String,
-    pub reported_at: DateTime<Utc>,
+    #[schema(value_type = String, format = DateTime)]
+    pub reported_at: Timestamp,
 }
 
 #[cfg(test)]

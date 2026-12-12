@@ -1,6 +1,6 @@
 use std::fmt;
 
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use serde::de::{self, Deserializer, SeqAccess, Visitor};
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
@@ -101,9 +101,9 @@ pub struct StoredToken {
     pub app_id: String,
     pub token: String,
     pub token_type: String,
-    pub expired_at: DateTime<Utc>,
+    pub expired_at: Timestamp,
     #[serde(default)]
-    pub backoff_until: Option<DateTime<Utc>>,
+    pub backoff_until: Option<Timestamp>,
 }
 
 impl fmt::Debug for StoredToken {

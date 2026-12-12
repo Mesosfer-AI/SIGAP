@@ -3,7 +3,7 @@ use std::fmt;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use tokio::sync::{Mutex, RwLock};
 
 use crate::config::AppConfig;
@@ -28,7 +28,7 @@ pub struct AppState {
     pub pg: Arc<PgStore>,
     pub cache: Arc<RedisCache>,
     pub snapshots: Arc<RwLock<HashMap<String, UnifiedHazardSnapshot>>>,
-    pub last_sync_at: Arc<RwLock<Option<DateTime<Utc>>>>,
+    pub last_sync_at: Arc<RwLock<Option<Timestamp>>>,
     pub last_cap_updated: Arc<RwLock<Option<String>>>,
     sync_lock: Arc<Mutex<()>>,
     snapshot_sources_current: Arc<AtomicBool>,
@@ -86,9 +86,9 @@ impl AppState {
 
     pub(crate) fn snapshot_is_current(&self, snapshot: &UnifiedHazardSnapshot) -> bool {
         self.snapshot_sources_current.load(Ordering::Relaxed)
-            && Utc::now()
-                .signed_duration_since(snapshot.generated_at)
-                .num_seconds()
+            && Timestamp::now()
+                .duration_since(snapshot.generated_at)
+                .as_secs()
                 < SNAPSHOT_CACHE_TTL_SECS as i64
     }
 
@@ -178,7 +178,7 @@ impl AppState {
         if let Some(latest_cap) = latest_cap {
             self.advance_last_cap_updated(latest_cap).await;
         }
-        *self.last_sync_at.write().await = Some(Utc::now());
+        *self.last_sync_at.write().await = Some(Timestamp::now());
         Ok(built.len())
     }
 
@@ -389,17 +389,15 @@ fn unwrap_or_empty<T>(feed: &str, result: AppResult<Vec<T>>) -> Vec<T> {
     }
 }
 
-fn parse_rfc3339_utc(raw: &str) -> Option<DateTime<Utc>> {
-    DateTime::parse_from_rfc3339(raw)
-        .ok()
-        .map(|dt| dt.with_timezone(&Utc))
+fn parse_rfc3339_utc(raw: &str) -> Option<Timestamp> {
+    raw.parse::<Timestamp>().ok()
 }
 
 fn select_region_cap_targets(
     entries: &[CapFeedEntry],
     regions: &[RegionDefinition],
 ) -> Vec<CapTarget> {
-    let mut matched: Vec<(usize, Option<DateTime<Utc>>, &str, CapTarget)> = entries
+    let mut matched: Vec<(usize, Option<Timestamp>, &str, CapTarget)> = entries
         .iter()
         .enumerate()
         .filter(|(_, entry)| is_region_cap_entry(entry, regions))

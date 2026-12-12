@@ -6,10 +6,16 @@
 
 SIGAP-Rute membantu warga melihat posisi mereka terhadap zona bahaya gunung api dan mencari jalan keluar. Aplikasi web ini memadukan rekomendasi MAGMA Indonesia, peta Kawasan Rawan Bencana (KRB) PVMBG, dan jaringan jalan OpenStreetMap.
 
-[Jalankan dengan Docker](#jalankan-dengan-docker) · [Peta offline](#peta-offline) · [Pengembangan](#pengembangan-lokal) · [Dokumentasi](docs/README.md)
+[Jalankan dengan Docker](#jalankan-dengan-docker) · [Peta offline](#peta-offline) · [Pengembangan](#pengembangan-lokal) · [Dokumentasi](docs/README.md) · [Keamanan](SECURITY.md) · [Lisensi MIT](LICENSE)
 
 > [!IMPORTANT]
 > Rute yang dihitung aplikasi adalah perkiraan. Kondisi jalan di lapangan bisa berubah. Periksa waktu pembaruan data dan ikuti arahan petugas. Posisi di luar zona yang terpetakan tidak menjamin keamanan.
+
+## Dokumen pengumpulan MAGMA API Hackathon 2026
+
+Lihat [penggunaan AI, hak penggunaan data, dan komponen](docs/compliance/README.md), [inventaris versi dan lisensi](docs/compliance/components.csv), serta [laporan pemeriksaan keamanan](docs/compliance/AUDIT.md).
+
+Sumber informasi kebencanaan adalah MAGMA Indonesia, PVMBG. SIGAP-Rute bukan kanal peringatan resmi PVMBG. Waktu pembaruan aplikasi menunjukkan kapan data diambil atau snapshot disusun. Rute merupakan perkiraan aplikasi, bukan hasil verifikasi jalan oleh petugas.
 
 ## Cara kerja
 
@@ -35,8 +41,11 @@ Siapkan Git, Docker Compose v2.24 atau lebih baru dengan container Linux, serta 
 ```powershell
 git clone https://github.com/Mesosfer-AI/SIGAP.git
 Set-Location SIGAP
-Copy-Item backend/.env.example backend/.env
+if (!(Test-Path .env)) { Copy-Item .env.example .env }
+if (!(Test-Path backend/.env)) { Copy-Item backend/.env.example backend/.env }
 ```
+
+Isi `POSTGRES_PASSWORD` dalam `.env` di direktori utama dengan kata sandi acak yang aman untuk URL. Compose menolak nilai kosong. Pada database lama, ubah kata sandi role `sigap` lebih dahulu melalui sesi administrator PostgreSQL dengan `\password sigap`. Mengubah file konfigurasi saja tidak merotasi kata sandi di database. Jangan menghapus volume PostgreSQL.
 
 Jika sudah memiliki `backend/.env`, pertahankan file tersebut. Isi variabel berikut di dalamnya.
 
@@ -54,7 +63,7 @@ docker compose up -d --build --wait
 docker compose ps
 ```
 
-Buka **[SIGAP-Rute di localhost:8081](http://localhost:8081)**. Cek [status backend](http://localhost:8081/bff/v1/health) untuk melihat koneksi PostgreSQL dan Redis, status autentikasi MAGMA, serta waktu sinkronisasi terakhir. Status container yang sehat belum menjamin sinkronisasi data berhasil.
+Buka **[SIGAP-Rute di localhost:8081](http://localhost:8081)**. Cek [status backend](http://localhost:8081/bff/v1/health) untuk melihat koneksi PostgreSQL dan Valkey, status autentikasi MAGMA, serta waktu sinkronisasi terakhir. Nama layanan Compose tetap `redis`. Valkey memakai volume cache baru. Hapus akses ke volume lama yang mungkin memuat token setelah migrasi diverifikasi. Pastikan hanya satu instalasi memakai kredensial kompetisi dan periksa waktu login terakhir sebelum migrasi karena tabel pembatas baru belum memiliki catatan login lama.
 
 Nginx melayani frontend dan meneruskan `/bff/` serta `/packs/` ke backend Rust. Compose mengatur koneksi database dan Redis ke layanan internal. Untuk mengganti port web, atur `FRONTEND_PORT` di `.env` pada direktori utama proyek.
 
@@ -81,7 +90,7 @@ Di aplikasi, buka **Paket**, pilih wilayah, lalu tekan **Unduh Paket Offline**. 
 
 ## Pengembangan lokal
 
-Gunakan Rust dengan dukungan edisi 2024, Bun, dan Node.js 24. Siapkan `backend/.env` seperti pada langkah Docker. Untuk menjalankan server langsung di host, gunakan URL PostgreSQL dan Redis lokal dari [contoh konfigurasi](backend/.env.example).
+Gunakan Rust dengan dukungan edisi 2024, Bun, dan Node.js 24. Siapkan kedua file konfigurasi seperti pada langkah Docker. Untuk menjalankan server langsung di host, ganti `REPLACE_WITH_URL_SAFE_PASSWORD` dalam `DATABASE_URL` di `backend/.env` dengan nilai yang sama seperti `POSTGRES_PASSWORD`. Valkey menggunakan protokol Redis.
 
 ```powershell
 docker compose stop frontend backend
@@ -119,6 +128,16 @@ bun run build
 | Data terlambat diperbarui | Cek `last_sync_at` di endpoint kesehatan dan jalankan `docker compose logs --tail 50 backend`. |
 
 Gunakan `docker compose down` untuk menghentikan seluruh layanan tanpa menghapus volume data.
+
+## Keamanan
+
+Laporkan kerentanan secara privat sesuai [kebijakan keamanan](SECURITY.md). Jangan unggah token, koordinat pengguna, atau detail kerentanan ke issue publik. Lihat [laporan audit dependensi](docs/compliance/AUDIT.md) untuk cakupan pemeriksaan dan temuan yang masih terbuka.
+
+## Lisensi
+
+Kode dan dokumentasi asli SIGAP-Rute menggunakan [Lisensi MIT](LICENSE). Sertakan pemberitahuan hak cipta dan teks lisensi saat menyalin atau mendistribusikan bagian substansial perangkat lunak.
+
+Lisensi ini tidak mencakup hak akses API, data MAGMA dan KRB PVMBG, graf OpenStreetMap, peta dasar, maupun materi pihak ketiga. Lihat [ketentuan sumber data dan aset](docs/compliance/README.md) serta [inventaris dependensi](docs/compliance/components.csv).
 
 ## Referensi proyek
 

@@ -1,5 +1,5 @@
 use axum::{Json, extract::State};
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use serde::Serialize;
 use utoipa::ToSchema;
 
@@ -27,7 +27,8 @@ pub struct HealthResponse {
     pub status: &'static str,
     /// UTC timestamp of the most recent completed background hazard sync, or `null` if none has finished yet.
     #[schema(example = "2026-12-10T08:30:00Z")]
-    pub last_sync_at: Option<DateTime<Utc>>,
+    #[schema(value_type = Option<String>, format = DateTime)]
+    pub last_sync_at: Option<Timestamp>,
     /// Current state of the MAGMA stakeholder authentication token.
     pub token_status: TokenStatus,
     /// Estimated number of upstream MAGMA `/api/v2` requests consumed during the current UTC day.
@@ -79,17 +80,13 @@ pub async fn health_handler(State(state): State<AppState>) -> Json<HealthRespons
 
 #[cfg(test)]
 mod tests {
-    use chrono::TimeZone;
     use serde_json::json;
 
     use super::*;
 
     #[test]
     fn health_response_serializes_expected_contract() {
-        let sync_at = Utc
-            .with_ymd_and_hms(2026, 12, 10, 8, 30, 0)
-            .single()
-            .expect("valid utc timestamp");
+        let sync_at = "2026-12-10T08:30:00Z".parse::<Timestamp>().unwrap();
 
         let payload = HealthResponse {
             status: "ok",

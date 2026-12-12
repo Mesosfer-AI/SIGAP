@@ -114,7 +114,7 @@ async fn run_full_sync(state: &AppState, trigger: &'static str) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use chrono::{DateTime, Duration as ChronoDuration, SecondsFormat, Utc};
+    use jiff::{SignedDuration as Duration, Timestamp};
 
     use super::*;
     use crate::config::AppConfig;
@@ -157,10 +157,10 @@ mod tests {
         assert_eq!(*state.last_sync_at.read().await, first_sync);
 
         // Equivalent UTC instant formatted with Z offset must not trigger a redundant sync.
-        let equiv_utc = DateTime::parse_from_rfc3339(&first_cap)
+        let equiv_utc = first_cap
+            .parse::<Timestamp>()
             .expect("mock CAP timestamp should be valid RFC3339")
-            .with_timezone(&Utc)
-            .to_rfc3339_opts(SecondsFormat::AutoSi, true);
+            .to_string();
         *state.last_cap_updated.write().await = Some(equiv_utc.clone());
 
         poll_cap_and_sync_if_changed(&state).await;
@@ -196,7 +196,7 @@ mod tests {
             .expect("seed cached CAP feed");
         state
             .cache
-            .set_backoff_until("v2", Utc::now() + ChronoDuration::seconds(300))
+            .set_backoff_until("v2", Timestamp::now() + Duration::from_secs(300))
             .await
             .expect("seed v2 backoff");
 

@@ -30,7 +30,7 @@ export function DisasterAlertBanner({
                 {alert.offline ? "PERINGATAN BENCANA · OFFLINE" : "PERINGATAN BENCANA"}
               </span>
               <span className="font-telemetry text-[11px] font-bold opacity-90">
-                {formatTimestampId(alert.timestamp)}
+                {alert.source === "posko" ? "Deteksi posko" : alert.source === "test" ? "Simulasi" : "Data aplikasi"} · {formatTimestampId(alert.timestamp)}
               </span>
             </div>
             <p className="text-sm font-extrabold leading-snug text-[var(--ink-primary)]">

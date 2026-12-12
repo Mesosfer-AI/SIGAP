@@ -1,3 +1,4 @@
+import { HazardCredit } from "./components/HazardCredit";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { liveQuery } from "dexie";
 import {
@@ -1427,6 +1428,7 @@ export function App() {
   if (showLanding) {
     return (
       <LandingPage
+        updatedAt={catalogVolcano ? volcanoCatalog.catalog?.fetched_at ?? null : snapshot?.generated_at ?? null}
         theme={theme}
         onToggleTheme={toggleTheme}
         isOffline={isOffline}
@@ -1464,13 +1466,14 @@ export function App() {
           selectedVolcanoCode={catalogVolcano?.code ?? null}
           onSelectVolcano={handleSelectCatalogVolcano}
           isOffline={isOffline}
-          snapshotUpdatedAt={catalogVolcano ? volcanoCatalog.catalog?.fetched_at ?? null : snapshot?.generated_at ?? null}
           theme={theme}
           onToggleTheme={toggleTheme}
           onOpenPosko={() => setPoskoOpen(true)}
           onOpenLanding={() => setShowLanding(true)}
         />
       )}
+      <HazardCredit catalog={!!catalogVolcano}
+        updatedAt={catalogVolcano ? volcanoCatalog.catalog?.fetched_at ?? null : snapshot?.generated_at ?? null} />
       {!catalogVolcano && disasterAlerts.activeAlert && (
         <DisasterAlertBanner
           alert={disasterAlerts.activeAlert}

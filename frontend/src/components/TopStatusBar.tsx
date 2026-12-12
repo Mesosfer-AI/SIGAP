@@ -1,11 +1,9 @@
 import type { MapTheme } from "../map/basemapStyle";
 import { VolcanoSelector, type VolcanoSelectorProps } from "./VolcanoSelector";
-import { formatTimestampId } from "../utils/format";
 import { ThemeModeIcon } from "./Icons";
 
 export interface TopStatusBarProps extends VolcanoSelectorProps {
   isOffline: boolean;
-  snapshotUpdatedAt: string | null;
   theme: MapTheme;
   onToggleTheme: () => void;
   onOpenPosko: () => void;
@@ -14,7 +12,6 @@ export interface TopStatusBarProps extends VolcanoSelectorProps {
 
 export function TopStatusBar({
   isOffline,
-  snapshotUpdatedAt,
   theme,
   onToggleTheme,
   onOpenPosko,
@@ -60,10 +57,6 @@ export function TopStatusBar({
               }`}
             />
             {isOffline ? "OFFLINE · IndexedDB" : "ONLINE"}
-          </span>
-
-          <span className="hidden md:inline-flex items-center rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 py-1 font-telemetry text-[11px] text-[var(--ink-secondary)]">
-            {selectedVolcanoCode ? "Katalog" : "Snapshot"}: {formatTimestampId(snapshotUpdatedAt)}
           </span>
 
           {onOpenLanding && (

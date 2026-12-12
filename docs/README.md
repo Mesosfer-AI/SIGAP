@@ -18,7 +18,7 @@ docker compose ps
 Buka [SIGAP-Rute](http://localhost:8081) dan cek [status backend](http://localhost:8081/bff/v1/health). Nginx meneruskan `/bff/` dan `/packs/` ke backend di jaringan Compose. Folder `backend/data/packs` dipasang hanya untuk dibaca. Siapkan berkas paket di folder ini untuk unduhan offline.
 
 - Untuk memakai port lain, tetapkan `FRONTEND_PORT` di file `.env` pada direktori utama. Nilai opsional `VITE_POSKO_URL` dan `VITE_POSKO_PUBLIC_KEY` di file yang sama akan terlihat oleh pengguna setelah build.
-- Compose memakai PostgreSQL dan Redis internal meskipun URL di `backend/.env` mengarah ke host lain. Untuk instalasi baru di server, tetapkan `POSTGRES_PASSWORD` acak yang aman untuk URL di `.env` sebelum inisialisasi. Nilai bawaan `sigap_dev` hanya untuk pengembangan lokal. Mengganti variabel tidak mengubah kata sandi volume lama.
+- Compose memakai PostgreSQL dan Valkey internal (protokol Redis) meskipun URL di `backend/.env` mengarah ke host lain. Untuk instalasi baru di server, tetapkan `POSTGRES_PASSWORD` acak yang aman untuk URL di `.env` sebelum inisialisasi. Compose menolak kata sandi kosong. Mengganti variabel tidak mengubah kata sandi volume lama.
 - Port yang dipublikasikan hanya terikat ke loopback. Untuk akses publik, pasang reverse proxy HTTPS di depan frontend agar GPS dan PWA dapat digunakan.
 - Untuk pengembangan dengan Vite dan Cargo di host, jalankan `docker compose up -d postgres redis` saja. Hindari menjalankan dua penjadwal backend dengan kredensial MAGMA yang sama.
 - Lihat log dengan `docker compose logs -f frontend backend`. Hentikan layanan dengan `docker compose down` untuk mempertahankan volume data.

@@ -5,8 +5,8 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock, RwLock};
 use std::time::SystemTime;
 
-use chrono::{DateTime, Utc};
 use geojson::{Feature, FeatureCollection, Geometry, feature::Id as GeoJsonId};
+use jiff::Timestamp;
 use serde_json::{Map, Value, json};
 
 use crate::core::error::{AppError, AppResult};
@@ -208,7 +208,7 @@ pub fn build_region_pack_manifest(region_id: &str, pack_dir: &Path) -> Option<Re
     Some(RegionPackManifest {
         region_id: region.region_id.clone(),
         version: region.version,
-        generated_at: Utc::now(),
+        generated_at: Timestamp::now(),
         bbox: region.bbox,
         pmtiles_url,
         pmtiles_available_locally,
@@ -554,11 +554,11 @@ pub(crate) fn build_snapshot_for_region(
         })
         .unwrap_or_default();
 
-    let generated_at = Utc::now();
+    let generated_at = Timestamp::now();
     let snapshot_id = format!(
         "{}-{}",
         region.region_id,
-        generated_at.format("%Y-%m-%dT%H:%M:%SZ")
+        generated_at.strftime("%Y-%m-%dT%H:%M:%SZ")
     );
 
     let advisories_and_press = AdvisoriesAndPress {
@@ -599,13 +599,12 @@ fn normalize_vona_color(code: &str) -> Option<String> {
     (!trimmed.is_empty()).then(|| trimmed.to_ascii_uppercase())
 }
 
-fn parse_rfc3339_utc(raw: Option<&str>) -> Option<DateTime<Utc>> {
-    raw.and_then(|s| DateTime::parse_from_rfc3339(s.trim()).ok())
-        .map(|dt| dt.with_timezone(&Utc))
+fn parse_rfc3339_utc(raw: Option<&str>) -> Option<Timestamp> {
+    raw.and_then(|s| s.trim().parse::<Timestamp>().ok())
 }
 
 fn select_latest_ven<'a>(vens: &'a [VenItem], volcano_code: &str) -> Option<&'a VenItem> {
-    let mut best: Option<(Option<DateTime<Utc>>, &'a VenItem)> = None;
+    let mut best: Option<(Option<Timestamp>, &'a VenItem)> = None;
     for ven in vens
         .iter()
         .filter(|v| v.code_ga.eq_ignore_ascii_case(volcano_code))
@@ -627,7 +626,7 @@ fn select_latest_ven<'a>(vens: &'a [VenItem], volcano_code: &str) -> Option<&'a 
 }
 
 fn collect_sorted_vonas<'a>(vonas: &'a [VonaItem], region: &RegionDefinition) -> Vec<&'a VonaItem> {
-    let mut indexed: Vec<(usize, Option<DateTime<Utc>>, &'a VonaItem)> = vonas
+    let mut indexed: Vec<(usize, Option<Timestamp>, &'a VonaItem)> = vonas
         .iter()
         .enumerate()
         .filter(|(_, v)| {

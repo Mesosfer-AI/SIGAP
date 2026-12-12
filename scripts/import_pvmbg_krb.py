@@ -150,7 +150,11 @@ def main():
     parser.add_argument("--codes", nargs="+", required=True, help="MAGMA volcano codes or 'all'.")
     parser.add_argument("--staging-dir", type=Path, required=True)
     parser.add_argument("--catalog-dir", type=Path, help="Bundle verified KRB for the catalog map.")
+    parser.add_argument("--approved-source", action="store_true",
+                        help="Confirm organizer permission for the VSI endpoint and dataset use.")
     args = parser.parse_args()
+    if not args.approved_source:
+        parser.error("Confirm permission from the organizers before using --approved-source.")
     if args.staging_dir.resolve() == (Path(__file__).resolve().parents[1] / "backend/data/packs").resolve():
         parser.error("Use a staging directory separate from the default published pack directory.")
     catalog = {item["code"]: item for item in json.loads(read_url(args.catalog_url))["volcanoes"]}

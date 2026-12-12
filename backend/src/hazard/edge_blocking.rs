@@ -1,4 +1,4 @@
-use chrono::{Duration, Utc};
+use jiff::{SignedDuration as Duration, Timestamp};
 use serde_json::{Value, json};
 
 use crate::hazard::geometry::{point_buffer_polygon, polyline_intersects_polygon};
@@ -32,7 +32,7 @@ pub fn classify_edges(graph: &Value, hazard_polygons: &Value) -> Vec<EdgeBlock> 
 /// Unverified reports are ignored so they stay non-blocking, and verified reports older than
 /// [`VOLUNTEER_BLOCK_MAX_AGE_DAYS`] stop contributing a blocking feature.
 pub fn verified_report_features(reports: &[VolunteerReport]) -> Value {
-    let blocking_since = Utc::now() - Duration::days(VOLUNTEER_BLOCK_MAX_AGE_DAYS);
+    let blocking_since = Timestamp::now() - Duration::from_hours(24 * VOLUNTEER_BLOCK_MAX_AGE_DAYS);
     let features: Vec<Value> = reports
         .iter()
         .filter(|report| report.status == "verified" && report.reported_at >= blocking_since)
@@ -740,7 +740,7 @@ mod tests {
             note: String::new(),
             status: status.to_owned(),
             source_badge: String::new(),
-            reported_at: Utc::now() - Duration::days(age_days),
+            reported_at: Timestamp::now() - Duration::from_hours(24 * age_days),
         }
     }
 

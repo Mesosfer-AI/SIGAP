@@ -589,7 +589,7 @@ fn report_payload(local_id: &str, lat: f64, lng: f64) -> Value {
         "lng": lng,
         "category": "longsor",
         "note": "Landslide blocking the evacuation road",
-        "reported_at": chrono::Utc::now().to_rfc3339()
+        "reported_at": jiff::Timestamp::now().to_string()
     })
 }
 
@@ -1037,7 +1037,10 @@ async fn catalog_hazards_reuses_var_data_without_an_evacuation_pack() {
     let features = body["hazard_polygons"]["features"].as_array().unwrap();
     assert_eq!(features.len(), 2);
     for feature in features {
-        assert_eq!(feature["properties"]["source_endpoint"], "/api/v2/volcano/var");
+        assert_eq!(
+            feature["properties"]["source_endpoint"],
+            "/api/v2/volcano/var"
+        );
         assert_eq!(feature["properties"]["geometry_is_approximate"], true);
     }
     assert_eq!(features[0]["properties"]["radius_km"], 2.0);
@@ -1071,7 +1074,10 @@ async fn catalog_hazards_keep_published_krb_when_magma_is_unavailable() {
         .unwrap();
     state
         .cache
-        .set_backoff_until("v2", chrono::Utc::now() + chrono::Duration::minutes(1))
+        .set_backoff_until(
+            "v2",
+            jiff::Timestamp::now() + jiff::SignedDuration::from_mins(1),
+        )
         .await
         .unwrap();
     let app = backend::build_app(state);
@@ -1081,7 +1087,10 @@ async fn catalog_hazards_keep_published_krb_when_magma_is_unavailable() {
     assert_eq!(body["recommendation_status"], "unavailable");
     assert_eq!(body["hazard_polygons"]["features"], json!([]));
     let krb = body["official_krb_zones"]["features"].as_array().unwrap();
-    assert!(krb.iter().any(|feature| feature["properties"]["krb_level"] == 3));
+    assert!(
+        krb.iter()
+            .any(|feature| feature["properties"]["krb_level"] == 3)
+    );
 
     let (status, _, _) = get_json(&app, "/bff/v1/volcanoes/ZZZ/hazards").await;
     assert_eq!(status, StatusCode::TOO_MANY_REQUESTS);

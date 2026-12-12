@@ -12,7 +12,7 @@ export interface DisasterAlertEvent {
   title: string;
   body: string;
   source: DisasterAlertSource;
-  timestamp: string;
+  timestamp: string | null;
   offline: boolean;
 }
 
@@ -23,7 +23,6 @@ export function detectDisasterAlert(params: {
   isOffline: boolean;
 }): DisasterAlertEvent | null {
   const { regionName, snapshot, locationCheck, isOffline } = params;
-  const nowIso = new Date().toISOString();
 
   if (locationCheck?.official_krb) {
     const zoneName =
@@ -36,7 +35,7 @@ export function detectDisasterAlert(params: {
       title: `Posisi di Zona Rawan Bencana (${regionName})`,
       body: `Lokasi Anda terdeteksi berada di dalam ${zoneName}. Ikuti arahan petugas dan lihat rute keluar zona yang tersedia.`,
       source: "zone",
-      timestamp: nowIso,
+      timestamp: snapshot?.generated_at ?? null,
       offline: isOffline,
     };
   }
@@ -67,7 +66,7 @@ export function detectDisasterAlert(params: {
           ? `Data MAGMA PVMBG yang tersedia mencatat VONA ${vonaColor}. Ikuti arahan petugas posko.`
           : "Pantau pembaruan MAGMA PVMBG dan ikuti arahan petugas posko.",
         source: "pvmbg",
-        timestamp: snapshot.generated_at || nowIso,
+        timestamp: snapshot.generated_at || null,
         offline: isOffline,
       };
     }

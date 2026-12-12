@@ -2,9 +2,9 @@ use std::fmt;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use chrono::{DateTime, Duration, NaiveDateTime, Utc};
 use http::StatusCode;
 use http::header::{HeaderMap, RETRY_AFTER};
+use jiff::{SignedDuration as Duration, Timestamp};
 use serde::Serialize;
 use tokio::sync::{Mutex, RwLock};
 use utoipa::ToSchema;
@@ -25,8 +25,13 @@ const MAX_BACKOFF_SECS: u64 = 365 * 86_400;
 #[serde(tag = "state", rename_all = "snake_case")]
 pub enum TokenStatus {
     MissingCredentials,
-    Valid { expires_at: DateTime<Utc> },
-    Backoff { retry_after_secs: u64 },
+    Valid {
+        #[schema(value_type = String, format = DateTime)]
+        expires_at: Timestamp,
+    },
+    Backoff {
+        retry_after_secs: u64,
+    },
     Uninitialized,
 }
 
@@ -37,7 +42,7 @@ pub struct TokenManager {
     pg: Arc<PgStore>,
     cache: Arc<RedisCache>,
     memory_token: Arc<RwLock<Option<StoredToken>>>,
-    memory_backoff_until: Arc<RwLock<Option<DateTime<Utc>>>>,
+    memory_backoff_until: Arc<RwLock<Option<Timestamp>>>,
     refresh_lock: Arc<Mutex<()>>,
     refresh_generation: Arc<AtomicU64>,
 }
@@ -46,7 +51,6 @@ impl fmt::Debug for TokenManager {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("TokenManager")
             .field("magma_base_url", &self.config.magma_base_url)
-            .field("magma_app_id", &self.config.magma_app_id)
             .field("has_credentials", &self.config.has_magma_credentials())
             .finish()
     }
@@ -124,7 +128,7 @@ impl TokenManager {
 
         // Also check Redis/Postgres directly in case another BFF instance already rotated the token
         // while this process still cached the stale token in memory.
-        let now = Utc::now();
+        let now = Timestamp::now();
         let stale_ref = failed_token.or(observed_token.as_deref());
         if let Some(fresh) = self.lookup_external_valid_token(app_id, now).await
             && stale_ref != Some(fresh.token.as_str())
@@ -152,7 +156,7 @@ impl TokenManager {
             return TokenStatus::MissingCredentials;
         };
 
-        let now = Utc::now();
+        let now = Timestamp::now();
 
         if let Some(until) = self.active_backoff_until(app_id, now).await
             && let Some(retry_after_secs) = retry_after_secs_from(until, now)
@@ -192,7 +196,7 @@ impl TokenManager {
     }
 
     async fn lookup_valid_token(&self, app_id: &str) -> Option<StoredToken> {
-        let now = Utc::now();
+        let now = Timestamp::now();
 
         {
             let guard = self.memory_token.read().await;
@@ -215,7 +219,7 @@ impl TokenManager {
     async fn lookup_external_valid_token(
         &self,
         app_id: &str,
-        now: DateTime<Utc>,
+        now: Timestamp,
     ) -> Option<StoredToken> {
         match self.cache.get_token(app_id).await {
             Ok(Some(token)) if token.app_id == app_id && is_token_valid(&token, now) => {
@@ -224,7 +228,6 @@ impl TokenManager {
             Ok(_) => {}
             Err(err) => {
                 tracing::warn!(
-                    app_id = %app_id,
                     error = %err,
                     "failed to load MAGMA token from redis cache"
                 );
@@ -236,7 +239,6 @@ impl TokenManager {
                 let ttl_secs = remaining_ttl_secs(token.expired_at, now);
                 if let Err(err) = self.cache.set_token_ex(&token, ttl_secs).await {
                     tracing::warn!(
-                        app_id = %app_id,
                         error = %err,
                         "failed to backfill MAGMA token into redis cache"
                     );
@@ -246,7 +248,6 @@ impl TokenManager {
             Ok(_) => {}
             Err(err) => {
                 tracing::warn!(
-                    app_id = %app_id,
                     error = %err,
                     "failed to load MAGMA token from postgres"
                 );
@@ -256,14 +257,10 @@ impl TokenManager {
         None
     }
 
-    async fn active_backoff_until(
-        &self,
-        app_id: &str,
-        now: DateTime<Utc>,
-    ) -> Option<DateTime<Utc>> {
-        let mut latest: Option<DateTime<Utc>> = None;
+    async fn active_backoff_until(&self, app_id: &str, now: Timestamp) -> Option<Timestamp> {
+        let mut latest: Option<Timestamp> = None;
 
-        let mut consider = |candidate: Option<DateTime<Utc>>| {
+        let mut consider = |candidate: Option<Timestamp>| {
             if let Some(until) = candidate.filter(|&dt| dt > now) {
                 latest = Some(latest.map_or(until, |current| current.max(until)));
             }
@@ -293,7 +290,6 @@ impl TokenManager {
             Ok(None) => {}
             Err(err) => {
                 tracing::warn!(
-                    app_id = %app_id,
                     error = %err,
                     "failed to load stored token backoff from redis cache"
                 );
@@ -305,7 +301,6 @@ impl TokenManager {
             Ok(None) => {}
             Err(err) => {
                 tracing::warn!(
-                    app_id = %app_id,
                     error = %err,
                     "failed to load stored token backoff from postgres"
                 );
@@ -316,7 +311,7 @@ impl TokenManager {
     }
 
     async fn ensure_not_in_backoff(&self, app_id: &str) -> AppResult<()> {
-        let now = Utc::now();
+        let now = Timestamp::now();
         if let Some(until) = self.active_backoff_until(app_id, now).await
             && let Some(retry_after_secs) = retry_after_secs_from(until, now)
         {
@@ -332,7 +327,13 @@ impl TokenManager {
         let base = self.config.magma_base_url.trim_end_matches('/');
         let url = format!("{base}/api/login/stakeholder");
 
-        tracing::info!(app_id = %app_id, endpoint = %url, "requesting MAGMA stakeholder token");
+        if !self.pg.reserve_login(app_id).await? {
+            return Err(AppError::RateLimited {
+                message: "MAGMA login already attempted within the last hour".to_owned(),
+                retry_after_secs: DEFAULT_RETRY_AFTER_SECS,
+            });
+        }
+        tracing::info!("requesting MAGMA stakeholder token");
 
         // Strip URLs from reqwest errors so the secret_key query parameter is never leaked.
         let response = self
@@ -381,7 +382,6 @@ impl TokenManager {
                 self.refresh_generation.fetch_add(1, Ordering::Release);
 
                 tracing::info!(
-                    app_id = %app_id,
                     expires_at = %stored.expired_at,
                     "MAGMA stakeholder token acquired"
                 );
@@ -390,12 +390,11 @@ impl TokenManager {
             }
             StatusCode::TOO_MANY_REQUESTS => {
                 let retry_after_secs = parse_retry_after_secs(response.headers());
-                let backoff_until = Utc::now() + Duration::seconds(retry_after_secs as i64);
+                let backoff_until = Timestamp::now() + Duration::from_secs(retry_after_secs as i64);
 
                 self.record_backoff(app_id, backoff_until).await;
 
                 tracing::warn!(
-                    app_id = %app_id,
                     retry_after_secs,
                     backoff_until = %backoff_until,
                     "MAGMA login rate limited (429); stored backoff"
@@ -409,12 +408,11 @@ impl TokenManager {
             }
             StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN => {
                 let backoff_until =
-                    Utc::now() + Duration::seconds(AUTH_FAILURE_BACKOFF_SECS as i64);
+                    Timestamp::now() + Duration::from_secs(AUTH_FAILURE_BACKOFF_SECS as i64);
                 self.invalidate_token_with_backoff(app_id, backoff_until)
                     .await;
 
                 tracing::warn!(
-                    app_id = %app_id,
                     status = status.as_u16(),
                     backoff_until = %backoff_until,
                     "MAGMA login rejected credentials; invalidated cached token and stored backoff"
@@ -427,7 +425,6 @@ impl TokenManager {
             }
             other => {
                 tracing::warn!(
-                    app_id = %app_id,
                     status = other.as_u16(),
                     "MAGMA login returned unexpected status"
                 );
@@ -448,23 +445,21 @@ impl TokenManager {
 
         if let Err(err) = self.pg.upsert_token(token).await {
             tracing::warn!(
-                app_id = %token.app_id,
                 error = %err,
                 "failed to persist MAGMA token in postgres"
             );
         }
 
-        let ttl_secs = remaining_ttl_secs(token.expired_at, Utc::now());
+        let ttl_secs = remaining_ttl_secs(token.expired_at, Timestamp::now());
         if let Err(err) = self.cache.set_token_ex(token, ttl_secs).await {
             tracing::warn!(
-                app_id = %token.app_id,
                 error = %err,
                 "failed to cache MAGMA token in redis"
             );
         }
     }
 
-    async fn record_backoff(&self, app_id: &str, backoff_until: DateTime<Utc>) {
+    async fn record_backoff(&self, app_id: &str, backoff_until: Timestamp) {
         {
             *self.memory_backoff_until.write().await = Some(backoff_until);
             let mut guard = self.memory_token.write().await;
@@ -491,7 +486,6 @@ impl TokenManager {
             Ok(None) => Some(placeholder_token(app_id, Some(backoff_until))),
             Err(err) => {
                 tracing::warn!(
-                    app_id = %app_id,
                     error = %err,
                     "failed to inspect postgres token while storing login backoff"
                 );
@@ -503,14 +497,13 @@ impl TokenManager {
             && let Err(err) = self.pg.upsert_token(&record).await
         {
             tracing::warn!(
-                app_id = %app_id,
                 error = %err,
                 "failed to persist login backoff in postgres"
             );
         }
     }
 
-    async fn invalidate_token_with_backoff(&self, app_id: &str, backoff_until: DateTime<Utc>) {
+    async fn invalidate_token_with_backoff(&self, app_id: &str, backoff_until: Timestamp) {
         {
             *self.memory_token.write().await = None;
             *self.memory_backoff_until.write().await = Some(backoff_until);
@@ -524,7 +517,6 @@ impl TokenManager {
             .await
         {
             tracing::warn!(
-                app_id = %app_id,
                 error = %err,
                 "failed to invalidate revoked MAGMA token in redis cache"
             );
@@ -543,7 +535,6 @@ impl TokenManager {
 
         if let Err(err) = self.pg.upsert_token(&placeholder).await {
             tracing::warn!(
-                app_id = %app_id,
                 error = %err,
                 "failed to invalidate revoked MAGMA token in postgres"
             );
@@ -551,7 +542,7 @@ impl TokenManager {
     }
 }
 
-pub fn parse_magma_expired_at(raw: &str) -> AppResult<DateTime<Utc>> {
+pub fn parse_magma_expired_at(raw: &str) -> AppResult<Timestamp> {
     let trimmed = raw.trim();
     if trimmed.is_empty() {
         return Err(AppError::Upstream(
@@ -559,13 +550,15 @@ pub fn parse_magma_expired_at(raw: &str) -> AppResult<DateTime<Utc>> {
         ));
     }
 
-    if let Ok(dt) = DateTime::parse_from_rfc3339(trimmed) {
-        return Ok(dt.with_timezone(&Utc));
+    if let Ok(dt) = trimmed.parse::<Timestamp>() {
+        return Ok(dt);
     }
 
     for fmt in ["%Y-%m-%d %H:%M:%S", "%Y-%m-%d %H:%M:%S%.f"] {
-        if let Ok(naive) = NaiveDateTime::parse_from_str(trimmed, fmt) {
-            return Ok(naive.and_utc());
+        if let Ok(naive) = jiff::civil::DateTime::strptime(fmt, trimmed) {
+            return jiff::tz::TimeZone::UTC
+                .to_timestamp(naive)
+                .map_err(|e| AppError::Upstream(e.to_string()));
         }
     }
 
@@ -574,30 +567,30 @@ pub fn parse_magma_expired_at(raw: &str) -> AppResult<DateTime<Utc>> {
     )))
 }
 
-fn placeholder_token(app_id: &str, backoff_until: Option<DateTime<Utc>>) -> StoredToken {
+fn placeholder_token(app_id: &str, backoff_until: Option<Timestamp>) -> StoredToken {
     StoredToken {
         app_id: app_id.to_owned(),
         token: String::new(),
         token_type: "Bearer".to_owned(),
-        expired_at: DateTime::<Utc>::UNIX_EPOCH,
+        expired_at: Timestamp::UNIX_EPOCH,
         backoff_until,
     }
 }
 
-fn is_token_valid(token: &StoredToken, now: DateTime<Utc>) -> bool {
+fn is_token_valid(token: &StoredToken, now: Timestamp) -> bool {
     !token.token.trim().is_empty()
-        && token.expired_at > now + Duration::minutes(TOKEN_EXPIRY_SAFETY_MARGIN_MINUTES)
+        && token.expired_at > now + Duration::from_mins(TOKEN_EXPIRY_SAFETY_MARGIN_MINUTES)
 }
 
-fn remaining_ttl_secs(expired_at: DateTime<Utc>, now: DateTime<Utc>) -> u64 {
-    (expired_at - now).num_seconds().max(1) as u64
+fn remaining_ttl_secs(expired_at: Timestamp, now: Timestamp) -> u64 {
+    expired_at.duration_since(now).as_secs().max(1) as u64
 }
 
-fn retry_after_secs_from(until: DateTime<Utc>, now: DateTime<Utc>) -> Option<u64> {
+fn retry_after_secs_from(until: Timestamp, now: Timestamp) -> Option<u64> {
     if until <= now {
         return None;
     }
-    let millis = (until - now).num_milliseconds();
+    let millis = until.duration_since(now).as_millis();
     let secs = millis.saturating_add(999) / 1000;
     Some(secs.max(1) as u64)
 }
@@ -623,7 +616,6 @@ mod tests {
         response::IntoResponse,
         routing::post,
     };
-    use chrono::TimeZone;
     use http::header::HeaderValue;
     use serde_json::json;
 
@@ -647,8 +639,8 @@ mod tests {
     fn sample_token(
         app_id: &str,
         token: &str,
-        expired_at: DateTime<Utc>,
-        backoff_until: Option<DateTime<Utc>>,
+        expired_at: Timestamp,
+        backoff_until: Option<Timestamp>,
     ) -> StoredToken {
         StoredToken {
             app_id: app_id.to_owned(),
@@ -730,10 +722,7 @@ mod tests {
 
     #[tokio::test]
     async fn parse_magma_expired_at_handles_magma_and_rfc3339_formats() {
-        let expected = Utc
-            .with_ymd_and_hms(2028, 4, 9, 0, 0, 0)
-            .single()
-            .expect("valid utc date");
+        let expected = "2028-04-09T00:00:00Z".parse::<Timestamp>().unwrap();
 
         assert_eq!(
             parse_magma_expired_at("2028-04-09 00:00:00").expect("magma format"),
@@ -808,7 +797,7 @@ mod tests {
 
         let pg = Arc::new(PgStore::new_in_memory());
         let cache = Arc::new(RedisCache::new_in_memory());
-        let expires_at = Utc::now() + Duration::hours(2);
+        let expires_at = Timestamp::now() + Duration::from_hours(2);
         cache
             .set_token_ex(
                 &sample_token("sigap-test-app", "redis-seeded-token", expires_at, None),
@@ -841,7 +830,7 @@ mod tests {
 
         let pg = Arc::new(PgStore::new_in_memory());
         let cache = Arc::new(RedisCache::new_in_memory());
-        let expires_at = Utc::now() + Duration::hours(3);
+        let expires_at = Timestamp::now() + Duration::from_hours(3);
         pg.upsert_token(&sample_token(
             "sigap-test-app",
             "pg-seeded-token",
@@ -886,7 +875,7 @@ mod tests {
 
         let pg = Arc::new(PgStore::new_in_memory());
         let cache = Arc::new(RedisCache::new_in_memory());
-        let backoff_until = Utc::now() + Duration::seconds(1800);
+        let backoff_until = Timestamp::now() + Duration::from_secs(1800);
         cache
             .set_backoff_until(LOGIN_BACKOFF_KEY, backoff_until)
             .await
@@ -920,8 +909,8 @@ mod tests {
             .upsert_token(&sample_token(
                 "sigap-test-app",
                 "expiring-soon-token",
-                Utc::now() + Duration::minutes(4),
-                Some(Utc::now() + Duration::seconds(600)),
+                Timestamp::now() + Duration::from_mins(4),
+                Some(Timestamp::now() + Duration::from_secs(600)),
             ))
             .await
             .expect("seed expiring token with backoff");
@@ -1040,7 +1029,7 @@ mod tests {
         let old_token = sample_token(
             "sigap-test-app",
             "revoked-old-token",
-            Utc::now() + Duration::hours(24),
+            Timestamp::now() + Duration::from_hours(24),
             None,
         );
         pg.upsert_token(&old_token)
@@ -1134,7 +1123,7 @@ mod tests {
             .expect("load persisted placeholder from postgres")
             .expect("cold-start 429 must persist placeholder token in postgres");
         assert!(persisted.token.is_empty());
-        assert_eq!(persisted.expired_at, DateTime::<Utc>::UNIX_EPOCH);
+        assert_eq!(persisted.expired_at, Timestamp::UNIX_EPOCH);
         assert!(persisted.backoff_until.is_some());
 
         // Simulate a process restart with an empty Redis cache; Postgres backoff must still block login.
@@ -1172,7 +1161,7 @@ mod tests {
         let old_token = sample_token(
             "sigap-test-app",
             "old-token-v1",
-            Utc::now() + Duration::hours(24),
+            Timestamp::now() + Duration::from_hours(24),
             None,
         );
         pg.upsert_token(&old_token)
@@ -1297,7 +1286,7 @@ mod tests {
             let revoked = sample_token(
                 "sigap-test-app",
                 "revoked-stale-token",
-                Utc::now() + Duration::hours(24),
+                Timestamp::now() + Duration::from_hours(24),
                 None,
             );
             pg.upsert_token(&revoked)
@@ -1353,7 +1342,7 @@ mod tests {
                 .expect("read invalidated redis token")
                 .expect("placeholder should overwrite redis token");
             assert!(redis_record.token.is_empty());
-            assert_eq!(redis_record.expired_at, DateTime::<Utc>::UNIX_EPOCH);
+            assert_eq!(redis_record.expired_at, Timestamp::UNIX_EPOCH);
             assert!(redis_record.backoff_until.is_some());
 
             let pg_record = pg
@@ -1362,7 +1351,7 @@ mod tests {
                 .expect("read invalidated pg token")
                 .expect("placeholder should overwrite postgres token");
             assert!(pg_record.token.is_empty());
-            assert_eq!(pg_record.expired_at, DateTime::<Utc>::UNIX_EPOCH);
+            assert_eq!(pg_record.expired_at, Timestamp::UNIX_EPOCH);
             assert!(pg_record.backoff_until.is_some());
         }
     }
