@@ -3,7 +3,7 @@ use std::net::IpAddr;
 use std::sync::Arc;
 use std::time::Duration as StdDuration;
 
-use chrono::{DateTime, Duration, Utc};
+use jiff::{SignedDuration as Duration, Timestamp};
 use reqwest::StatusCode;
 use reqwest::header::{CONTENT_TYPE, HeaderMap, RETRY_AFTER};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
@@ -61,14 +61,14 @@ const VAR_LIST_CACHE_KEY: &str = "magma:v2:volcano:var";
 #[serde(untagged)]
 enum CachedVolcanoList {
     Recorded {
-        fetched_at: DateTime<Utc>,
+        fetched_at: Timestamp,
         volcanoes: Vec<VolcanoItem>,
     },
     Legacy(Vec<VolcanoItem>),
 }
 
 impl CachedVolcanoList {
-    fn into_parts(self) -> (Option<DateTime<Utc>>, Vec<VolcanoItem>) {
+    fn into_parts(self) -> (Option<Timestamp>, Vec<VolcanoItem>) {
         match self {
             Self::Recorded {
                 fetched_at,
@@ -143,9 +143,7 @@ impl MagmaClient {
             .map(|(_, volcanoes)| volcanoes)
     }
 
-    pub async fn fetch_volcano_catalog(
-        &self,
-    ) -> AppResult<(Option<DateTime<Utc>>, Vec<VolcanoItem>)> {
+    pub async fn fetch_volcano_catalog(&self) -> AppResult<(Option<Timestamp>, Vec<VolcanoItem>)> {
         if let Some(cached) = self
             .read_cached_json::<CachedVolcanoList>(VOLCANO_LIST_CACHE_KEY)
             .await
@@ -162,7 +160,7 @@ impl MagmaClient {
             |value| {
                 Ok(CachedVolcanoList::Recorded {
                     volcanoes: parse_volcano_list(value)?,
-                    fetched_at: Utc::now(),
+                    fetched_at: Timestamp::now(),
                 })
             },
         )
@@ -564,7 +562,7 @@ impl MagmaClient {
                         message: format!(
                             "MAGMA daily quota safety ceiling reached ({used}/{DAILY_QUOTA_CEILING})"
                         ),
-                        retry_after_secs: secs_until_utc_midnight(Utc::now()),
+                        retry_after_secs: secs_until_utc_midnight(Timestamp::now()),
                     },
                 )
                 .await;
@@ -643,7 +641,7 @@ impl MagmaClient {
                 let retry_after_secs =
                     parse_retry_after_secs(response.headers(), DEFAULT_V2_RETRY_AFTER_SECS);
                 let clamped = retry_after_secs.min(MAX_BACKOFF_SECS) as i64;
-                let backoff_until = Utc::now() + Duration::seconds(clamped);
+                let backoff_until = Timestamp::now() + Duration::from_secs(clamped);
 
                 if let Err(err) = self
                     .cache
@@ -718,7 +716,7 @@ impl MagmaClient {
     }
 
     async fn active_v2_backoff_secs(&self) -> Option<u64> {
-        let now = Utc::now();
+        let now = Timestamp::now();
         match self.cache.get_backoff_until(V2_BACKOFF_KEY).await {
             Ok(Some(until)) if until > now => Some(secs_until(until, now)),
             Ok(_) => None,
@@ -905,23 +903,17 @@ fn parse_retry_after_secs(headers: &HeaderMap, default_secs: u64) -> u64 {
         .unwrap_or(default_secs)
 }
 
-fn secs_until(until: DateTime<Utc>, now: DateTime<Utc>) -> u64 {
-    let millis = (until - now).num_milliseconds();
+fn secs_until(until: Timestamp, now: Timestamp) -> u64 {
+    let millis = until.duration_since(now).as_millis();
     if millis <= 0 {
         return 1;
     }
     millis.saturating_add(999).div_euclid(1000).max(1) as u64
 }
 
-fn secs_until_utc_midnight(now: DateTime<Utc>) -> u64 {
-    let reset_at = (now + Duration::days(1))
-        .date_naive()
-        .and_hms_opt(0, 0, 0)
-        .map(|naive| naive.and_utc());
-    match reset_at {
-        Some(target) => secs_until(target, now),
-        None => DEFAULT_V2_RETRY_AFTER_SECS,
-    }
+fn secs_until_utc_midnight(now: Timestamp) -> u64 {
+    // Unix days are UTC days. Round the remaining interval up to a whole second.
+    (86_400 - now.as_second().rem_euclid(86_400)) as u64
 }
 
 #[cfg(test)]
@@ -1302,7 +1294,7 @@ mod tests {
                     app_id: "sigap-test-app".to_owned(),
                     token: "expired-token".to_owned(),
                     token_type: "Bearer".to_owned(),
-                    expired_at: Utc::now() + Duration::hours(2),
+                    expired_at: Timestamp::now() + Duration::from_hours(2),
                     backoff_until: None,
                 },
                 7200,
@@ -1359,7 +1351,7 @@ mod tests {
                     app_id: "sigap-test-app".to_owned(),
                     token: "valid-token".to_owned(),
                     token_type: "Bearer".to_owned(),
-                    expired_at: Utc::now() + Duration::hours(2),
+                    expired_at: Timestamp::now() + Duration::from_hours(2),
                     backoff_until: None,
                 },
                 7200,
@@ -1453,14 +1445,14 @@ mod tests {
                         app_id: "sigap-test-app".to_owned(),
                         token: "valid-token".to_owned(),
                         token_type: "Bearer".to_owned(),
-                        expired_at: Utc::now() + Duration::hours(2),
+                        expired_at: Timestamp::now() + Duration::from_hours(2),
                         backoff_until: None,
                     },
                     7200,
                 )
                 .await
                 .unwrap();
-            let fetched_at = Utc::now() - Duration::minutes(45);
+            let fetched_at = Timestamp::now() - Duration::from_mins(45);
             cache
                 .set_json_ex(
                     &stale_cache_key(VOLCANO_LIST_CACHE_KEY),
@@ -1627,7 +1619,7 @@ mod tests {
                     app_id: "sigap-test-app".to_owned(),
                     token: "expired-token".to_owned(),
                     token_type: "Bearer".to_owned(),
-                    expired_at: Utc::now() + Duration::hours(2),
+                    expired_at: Timestamp::now() + Duration::from_hours(2),
                     backoff_until: None,
                 },
                 7200,
@@ -1800,8 +1792,12 @@ mod tests {
             .await
             .expect("seed stale volcano list");
 
-        let client = MagmaClient::new(live_config(&format!("http://{addr}")), pg, cache)
-            .expect("live MagmaClient");
+        let client = MagmaClient::new(
+            live_config(&format!("http://{addr}")),
+            pg.clone(),
+            cache.clone(),
+        )
+        .expect("live MagmaClient");
 
         let served_stale = client
             .fetch_volcano_list()
@@ -1811,6 +1807,11 @@ mod tests {
         assert_eq!(served_stale[0].ga_code, "MER");
 
         return_unauthorized.store(true, Ordering::SeqCst);
+        // The failed request already used the first fixture's hourly slot.
+        assert!(client.fetch_volcano_list().await.is_ok());
+        let mut config = live_config(&format!("http://{addr}"));
+        config.magma_app_id = Some("independent-401-fixture".into());
+        let client = MagmaClient::new(config, pg, cache).unwrap();
         let unauth_err = client
             .fetch_volcano_list()
             .await

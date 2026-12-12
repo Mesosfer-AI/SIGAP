@@ -1,4 +1,4 @@
-# SIGAP-Rute. Untuk menjalankan infrastruktur saja, gunakan docker compose up -d postgres redis.
+# PostgreSQL eksternal dikonfigurasi melalui DATABASE_URL di backend/.env.
 services:
   frontend:
     build:
@@ -17,12 +17,10 @@ services:
     build: ./backend
     restart: unless-stopped
     env_file:
-      - path: ./backend/.env
-        required: false
+      - ./backend/.env
     environment:
       SIGAP_ENV: production
       BIND_ADDR: 0.0.0.0:8080
-      DATABASE_URL: postgres://sigap:${POSTGRES_PASSWORD:-sigap_dev}@postgres:5432/sigap_rute
       REDIS_URL: redis://redis:6379
       REGION_PACK_DIR: /app/data/packs
     volumes:
@@ -33,8 +31,6 @@ services:
         bind:
           create_host_path: false
     depends_on:
-      postgres:
-        condition: service_healthy
       redis:
         condition: service_healthy
     healthcheck:
@@ -44,37 +40,18 @@ services:
       retries: 5
       start_period: 20s
 
-  postgres:
-    image: postgres:17-alpine
-    restart: unless-stopped
-    environment:
-      POSTGRES_USER: sigap
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-sigap_dev}
-      POSTGRES_DB: sigap_rute
-    ports:
-      - "127.0.0.1:5432:5432"
-    volumes:
-      - pg_data:/var/lib/postgresql/data
-    healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U sigap -d sigap_rute"]
-      interval: 5s
-      timeout: 5s
-      retries: 10
-      start_period: 10s
-
   redis:
-    image: redis:7-alpine
+    image: valkey/valkey:8.1-alpine
     restart: unless-stopped
     ports:
       - "127.0.0.1:6379:6379"
     volumes:
-      - redis_data:/data
+      - valkey_data:/data
     healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
+      test: ["CMD", "valkey-cli", "ping"]
       interval: 5s
       timeout: 5s
       retries: 10
 
 volumes:
-  pg_data:
-  redis_data:
+  valkey_data:

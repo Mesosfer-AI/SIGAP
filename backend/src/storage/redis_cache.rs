@@ -1,6 +1,6 @@
 use std::{collections::HashMap, fmt, sync::Arc, time::Duration as StdDuration};
 
-use chrono::{DateTime, Duration, Utc};
+use jiff::{SignedDuration as Duration, Timestamp};
 use redis::{
     AsyncCommands, ExistenceCheck, FromRedisValue, SetExpiry, SetOptions, aio::ConnectionManager,
 };
@@ -33,12 +33,12 @@ enum CacheBackend {
 
 struct MemoryEntry {
     bytes: Vec<u8>,
-    expires_at: DateTime<Utc>,
+    expires_at: Timestamp,
 }
 
 struct CounterEntry {
     value: u64,
-    expires_at: DateTime<Utc>,
+    expires_at: Timestamp,
 }
 
 struct MemoryCache {
@@ -58,13 +58,7 @@ impl Default for MemoryCache {
 }
 
 impl MemoryCache {
-    fn insert_entry(
-        &mut self,
-        key: &str,
-        bytes: Vec<u8>,
-        now: DateTime<Utc>,
-        expires_at: DateTime<Utc>,
-    ) {
+    fn insert_entry(&mut self, key: &str, bytes: Vec<u8>, now: Timestamp, expires_at: Timestamp) {
         if !self.entries.contains_key(key) && self.entries.len() >= self.max_entries {
             self.entries.retain(|_, entry| entry.expires_at > now);
 
@@ -172,7 +166,7 @@ impl RedisCache {
                 Ok(value)
             }
             CacheBackend::Memory(store) => {
-                let now = Utc::now();
+                let now = Timestamp::now();
                 {
                     let guard = store.read().await;
                     match guard.entries.get(key) {
@@ -189,7 +183,7 @@ impl RedisCache {
                 if let Some(bytes) = guard
                     .entries
                     .get(key)
-                    .filter(|entry| entry.expires_at > Utc::now())
+                    .filter(|entry| entry.expires_at > Timestamp::now())
                     .map(|entry| entry.bytes.clone())
                 {
                     return Ok(Some(bytes));
@@ -228,7 +222,7 @@ impl RedisCache {
                 })
             }
             CacheBackend::Memory(store) => {
-                let now = Utc::now();
+                let now = Timestamp::now();
                 let expires_at = compute_expires_at(now, ttl);
                 let mut guard = store.write().await;
                 guard.insert_entry(key, bytes.to_vec(), now, expires_at);
@@ -246,17 +240,17 @@ impl RedisCache {
             .await
     }
 
-    pub async fn get_backoff_until(&self, key: &str) -> AppResult<Option<DateTime<Utc>>> {
+    pub async fn get_backoff_until(&self, key: &str) -> AppResult<Option<Timestamp>> {
         self.get_json(&backoff_key(key)).await
     }
 
-    pub async fn set_backoff_until(&self, key: &str, until: DateTime<Utc>) -> AppResult<()> {
-        let ttl_secs = compute_backoff_ttl_secs(Utc::now(), until);
+    pub async fn set_backoff_until(&self, key: &str, until: Timestamp) -> AppResult<()> {
+        let ttl_secs = compute_backoff_ttl_secs(Timestamp::now(), until);
         self.set_json_ex(&backoff_key(key), &until, ttl_secs).await
     }
 
     pub async fn incr_daily_quota(&self) -> AppResult<u64> {
-        let now = Utc::now();
+        let now = Timestamp::now();
         let key = daily_quota_key(now);
 
         match &self.backend {
@@ -289,7 +283,7 @@ impl RedisCache {
     }
 
     pub async fn get_daily_quota(&self) -> AppResult<u64> {
-        let now = Utc::now();
+        let now = Timestamp::now();
         let key = daily_quota_key(now);
 
         match &self.backend {
@@ -314,7 +308,7 @@ impl RedisCache {
                 if let Some(value) = guard
                     .counters
                     .get(&key)
-                    .filter(|entry| entry.expires_at > Utc::now())
+                    .filter(|entry| entry.expires_at > Timestamp::now())
                     .map(|entry| entry.value)
                 {
                     return Ok(value);
@@ -344,19 +338,19 @@ fn clamp_ttl_secs(ttl_secs: u64) -> u64 {
     ttl_secs.max(1)
 }
 
-fn compute_expires_at(now: DateTime<Utc>, ttl_secs: u64) -> DateTime<Utc> {
+fn compute_expires_at(now: Timestamp, ttl_secs: u64) -> Timestamp {
     let clamped = clamp_ttl_secs(ttl_secs).min(MAX_MEMORY_TTL_SECS) as i64;
-    now + Duration::seconds(clamped)
+    now + Duration::from_secs(clamped)
 }
 
-fn compute_backoff_ttl_secs(now: DateTime<Utc>, until: DateTime<Utc>) -> u64 {
-    let remaining = until - now;
-    if remaining <= Duration::zero() {
+fn compute_backoff_ttl_secs(now: Timestamp, until: Timestamp) -> u64 {
+    let remaining = until.duration_since(now);
+    if remaining <= Duration::ZERO {
         return 1;
     }
 
     let extra_sec = i64::from(remaining.subsec_nanos() > 0);
-    remaining.num_seconds().saturating_add(extra_sec).max(1) as u64
+    remaining.as_secs().saturating_add(extra_sec).max(1) as u64
 }
 
 fn token_key(app_id: &str) -> String {
@@ -371,8 +365,8 @@ fn is_critical_key(key: &str) -> bool {
     key.starts_with(TOKEN_KEY_PREFIX) || key.starts_with(BACKOFF_KEY_PREFIX)
 }
 
-fn daily_quota_key(now: DateTime<Utc>) -> String {
-    format!("magma:quota:{}", now.format("%Y-%m-%d"))
+fn daily_quota_key(now: Timestamp) -> String {
+    format!("magma:quota:{}", now.strftime("%Y-%m-%d"))
 }
 
 #[cfg(test)]
@@ -468,7 +462,7 @@ mod tests {
         if let CacheBackend::Memory(store) = &cache.backend {
             let mut guard = store.write().await;
             let entry = guard.entries.get_mut("blob:1").expect("stored entry");
-            entry.expires_at = Utc::now() - Duration::seconds(5);
+            entry.expires_at = Timestamp::now() - Duration::from_secs(5);
         }
 
         assert_eq!(cache.get_bytes("blob:1").await.expect("expired read"), None);
@@ -488,12 +482,12 @@ mod tests {
                 .is_none()
         );
 
-        let expired_at = DateTime::parse_from_rfc3339("2028-04-09T00:00:00Z")
-            .expect("valid timestamp")
-            .with_timezone(&Utc);
-        let backoff_until = DateTime::parse_from_rfc3339("2026-12-10T10:00:00Z")
-            .expect("valid timestamp")
-            .with_timezone(&Utc);
+        let expired_at = "2028-04-09T00:00:00Z"
+            .parse::<Timestamp>()
+            .expect("valid timestamp");
+        let backoff_until = "2026-12-10T10:00:00Z"
+            .parse::<Timestamp>()
+            .expect("valid timestamp");
         let stored = StoredToken {
             app_id: "sigap-rute".to_owned(),
             token: "secret-jwt".to_owned(),
@@ -536,7 +530,7 @@ mod tests {
             None
         );
 
-        let until = Utc::now() + Duration::seconds(90);
+        let until = Timestamp::now() + Duration::from_secs(90);
         cache
             .set_backoff_until("login", until)
             .await
@@ -550,14 +544,14 @@ mod tests {
         );
         assert_eq!(
             cache
-                .get_json::<DateTime<Utc>>("magma:backoff:login")
+                .get_json::<Timestamp>("magma:backoff:login")
                 .await
                 .expect("raw backoff key lookup"),
             Some(until)
         );
 
         // Past timestamps clamp TTL to >= 1s instead of failing SETEX.
-        let past = Utc::now() - Duration::seconds(30);
+        let past = Timestamp::now() - Duration::from_secs(30);
         cache
             .set_backoff_until("past", past)
             .await
@@ -581,21 +575,21 @@ mod tests {
         assert_eq!(cache.incr_daily_quota().await.expect("third incr"), 3);
         assert_eq!(cache.get_daily_quota().await.expect("read after incr"), 3);
 
-        let before_midnight = DateTime::parse_from_rfc3339("2026-12-10T23:59:59Z")
-            .expect("valid timestamp")
-            .with_timezone(&Utc);
-        let at_midnight = DateTime::parse_from_rfc3339("2026-12-11T00:00:00Z")
-            .expect("valid timestamp")
-            .with_timezone(&Utc);
+        let before_midnight = "2026-12-10T23:59:59Z"
+            .parse::<Timestamp>()
+            .expect("valid timestamp");
+        let at_midnight = "2026-12-11T00:00:00Z"
+            .parse::<Timestamp>()
+            .expect("valid timestamp");
         assert_eq!(daily_quota_key(before_midnight), "magma:quota:2026-12-10");
         assert_eq!(daily_quota_key(at_midnight), "magma:quota:2026-12-11");
 
         // Expired counter lazily evicts on read and restarts at 1 on next increment.
-        let today_key = daily_quota_key(Utc::now());
+        let today_key = daily_quota_key(Timestamp::now());
         if let CacheBackend::Memory(store) = &cache.backend {
             let mut guard = store.write().await;
             let counter = guard.counters.get_mut(&today_key).expect("today counter");
-            counter.expires_at = Utc::now() - Duration::seconds(5);
+            counter.expires_at = Timestamp::now() - Duration::from_secs(5);
         }
 
         assert_eq!(cache.get_daily_quota().await.expect("expired quota"), 0);
@@ -604,39 +598,42 @@ mod tests {
 
     #[tokio::test]
     async fn backoff_ttl_rounds_up_subsecond_remainders() {
-        let now = DateTime::parse_from_rfc3339("2026-12-10T09:00:00.000Z")
-            .expect("valid timestamp")
-            .with_timezone(&Utc);
+        let now = "2026-12-10T09:00:00.000Z"
+            .parse::<Timestamp>()
+            .expect("valid timestamp");
 
         assert_eq!(
-            compute_backoff_ttl_secs(now, now - Duration::seconds(15)),
+            compute_backoff_ttl_secs(now, now - Duration::from_secs(15)),
             1
         );
         assert_eq!(compute_backoff_ttl_secs(now, now), 1);
         assert_eq!(
-            compute_backoff_ttl_secs(now, now + Duration::nanoseconds(1)),
+            compute_backoff_ttl_secs(now, now + Duration::from_nanos(1)),
             1
         );
-        assert_eq!(compute_backoff_ttl_secs(now, now + Duration::seconds(1)), 1);
         assert_eq!(
-            compute_backoff_ttl_secs(now, now + Duration::seconds(1) + Duration::nanoseconds(1)),
+            compute_backoff_ttl_secs(now, now + Duration::from_secs(1)),
+            1
+        );
+        assert_eq!(
+            compute_backoff_ttl_secs(now, now + Duration::from_secs(1) + Duration::from_nanos(1)),
             2
         );
         assert_eq!(
-            compute_backoff_ttl_secs(now, now + Duration::milliseconds(59_500)),
+            compute_backoff_ttl_secs(now, now + Duration::from_millis(59_500)),
             60
         );
         assert_eq!(
-            compute_backoff_ttl_secs(now, now + Duration::seconds(60)),
+            compute_backoff_ttl_secs(now, now + Duration::from_secs(60)),
             60
         );
         assert_eq!(
-            compute_backoff_ttl_secs(now, now + Duration::milliseconds(60_001)),
+            compute_backoff_ttl_secs(now, now + Duration::from_millis(60_001)),
             61
         );
 
         let cache = RedisCache::new_in_memory();
-        let until = Utc::now() + Duration::milliseconds(2_250);
+        let until = Timestamp::now() + Duration::from_millis(2_250);
         cache
             .set_backoff_until("ceil-check", until)
             .await
@@ -654,9 +651,9 @@ mod tests {
 
     #[tokio::test]
     async fn memory_cache_cap_prunes_expired_and_preserves_critical_keys() {
-        let expired_at = DateTime::parse_from_rfc3339("2028-04-09T00:00:00Z")
-            .expect("valid timestamp")
-            .with_timezone(&Utc);
+        let expired_at = "2028-04-09T00:00:00Z"
+            .parse::<Timestamp>()
+            .expect("valid timestamp");
         let token = StoredToken {
             app_id: "sigap-rute".to_owned(),
             token: "secret-jwt".to_owned(),
@@ -675,7 +672,8 @@ mod tests {
         prune_cache.set_bytes_ex("k3", b"3", 60).await.unwrap();
         if let CacheBackend::Memory(store) = &prune_cache.backend {
             let mut guard = store.write().await;
-            guard.entries.get_mut("k1").unwrap().expires_at = Utc::now() - Duration::seconds(5);
+            guard.entries.get_mut("k1").unwrap().expires_at =
+                Timestamp::now() - Duration::from_secs(5);
         }
         prune_cache.set_bytes_ex("k4", b"4", 60).await.unwrap();
         assert_eq!(prune_cache.get_bytes("k1").await.unwrap(), None);
@@ -697,7 +695,7 @@ mod tests {
         if let CacheBackend::Memory(store) = &cache.backend {
             store.write().await.max_entries = 4;
         }
-        let backoff_until = Utc::now() + Duration::seconds(45);
+        let backoff_until = Timestamp::now() + Duration::from_secs(45);
         cache.set_token_ex(&token, 30).await.unwrap();
         cache
             .set_backoff_until("login", backoff_until)
@@ -757,7 +755,7 @@ mod tests {
             Some(backoff_until)
         );
 
-        let second_backoff = Utc::now() + Duration::seconds(45);
+        let second_backoff = Timestamp::now() + Duration::from_secs(45);
         critical_only
             .set_backoff_until("var", second_backoff)
             .await

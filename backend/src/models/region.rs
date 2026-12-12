@@ -1,4 +1,4 @@
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 
@@ -41,7 +41,8 @@ pub struct ShelterItem {
 pub struct RegionPackManifest {
     pub region_id: String,
     pub version: String,
-    pub generated_at: DateTime<Utc>,
+    #[schema(value_type = String, format = DateTime)]
+    pub generated_at: Timestamp,
     /// Bounding box in `[min_lng, min_lat, max_lng, max_lat]` order.
     #[schema(value_type = Vec<f64>, min_items = 4, max_items = 4)]
     pub bbox: [f64; 4],
@@ -111,7 +112,8 @@ pub struct EdgeBlockSummary {
 pub struct EdgeBlockResponse {
     pub region_id: String,
     pub snapshot_id: String,
-    pub generated_at: DateTime<Utc>,
+    #[schema(value_type = String, format = DateTime)]
+    pub generated_at: Timestamp,
     pub edges: Vec<EdgeBlock>,
     pub summary: EdgeBlockSummary,
 }

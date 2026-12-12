@@ -1,9 +1,9 @@
 use std::collections::HashMap;
 use std::fmt;
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::Duration as StdDuration;
 
-use chrono::{DateTime, TimeDelta, Utc};
+use jiff::{SignedDuration as Duration, Timestamp};
 use sqlx::postgres::{PgPoolOptions, PgRow};
 use sqlx::{PgPool, Row};
 use tokio::sync::RwLock;
@@ -37,6 +37,7 @@ enum StoreBackend {
 
 #[derive(Default)]
 struct MemoryDb {
+    login_windows: HashMap<String, Timestamp>,
     tokens: HashMap<String, StoredToken>,
     snapshots: HashMap<String, UnifiedHazardSnapshot>,
     reports_by_local_id: HashMap<String, VolunteerReport>,
@@ -53,7 +54,44 @@ impl fmt::Debug for PgStore {
     }
 }
 
+// SQLx 0.8 has no native Jiff codec. Bind UTC strings with explicit
+// timestamptz casts and read ISO timestamps via PostgreSQL JSON. Keep
+// comparisons, indexes, and sorting on the original timestamptz columns.
 impl PgStore {
+    // Reserve before sending, including requests that time out. Do not tie
+    // this window to the token, which can be invalidated independently.
+    pub async fn reserve_login(&self, app_id: &str) -> AppResult<bool> {
+        match &self.backend {
+            StoreBackend::Postgres(pool) => {
+                let result = sqlx::query(
+                    "INSERT INTO magma_login_window (app_id, next_login)
+                     VALUES ($1, now() + interval '1 hour')
+                     ON CONFLICT (app_id) DO UPDATE SET next_login = EXCLUDED.next_login
+                     WHERE magma_login_window.next_login <= now()",
+                )
+                .bind(app_id)
+                .execute(pool)
+                .await
+                .map_err(|e| storage_err("reserve MAGMA login", e))?;
+                Ok(result.rows_affected() == 1)
+            }
+            StoreBackend::Memory(mem) => {
+                let mut db = mem.write().await;
+                let now = Timestamp::now();
+                if db
+                    .login_windows
+                    .get(app_id)
+                    .is_some_and(|until| *until > now)
+                {
+                    return Ok(false);
+                }
+                db.login_windows
+                    .insert(app_id.to_owned(), now + Duration::from_hours(1));
+                Ok(true)
+            }
+        }
+    }
+
     pub async fn propose_site(&self, proposal: SiteProposal) -> AppResult<()> {
         match &self.backend {
             StoreBackend::Postgres(pool) => {
@@ -80,7 +118,7 @@ impl PgStore {
     }
 
     pub async fn list_sites(&self, region: &str, review: bool) -> AppResult<Vec<EvacuationSite>> {
-        let now = Utc::now();
+        let now = Timestamp::now();
         match &self.backend {
             StoreBackend::Postgres(pool) => {
                 let rows = sqlx::query_as::<
@@ -88,17 +126,17 @@ impl PgStore {
                     (
                         sqlx::types::Json<SiteProposal>,
                         String,
-                        Option<DateTime<Utc>>,
+                        Option<sqlx::types::Json<Timestamp>>,
                     ),
                 >(
-                    "SELECT proposal, status, valid_until FROM evacuation_sites
+                    "SELECT proposal, status, to_jsonb(valid_until) FROM evacuation_sites
                      WHERE region_id = $1 AND CASE WHEN $2 THEN status <> 'revoked'
-                         ELSE status = 'verified' AND valid_until > $3 END
+                         ELSE status = 'verified' AND valid_until > $3::text::timestamptz END
                      ORDER BY created_at DESC, id LIMIT 100",
                 )
                 .bind(region)
                 .bind(review)
-                .bind(now)
+                .bind(now.to_string())
                 .fetch_all(pool)
                 .await
                 .map_err(|err| storage_err("list evacuation sites", err))?;
@@ -107,7 +145,7 @@ impl PgStore {
                     .map(|(proposal, status, valid_until)| EvacuationSite {
                         proposal: proposal.0,
                         status,
-                        valid_until,
+                        valid_until: valid_until.map(|t| t.0),
                     })
                     .collect())
             }
@@ -134,11 +172,11 @@ impl PgStore {
 
     pub async fn review_site(&self, id: Uuid, verify: bool) -> AppResult<bool> {
         let status = if verify { "verified" } else { "revoked" };
-        let valid_until = verify.then(|| Utc::now() + TimeDelta::hours(24));
+        let valid_until = verify.then(|| Timestamp::now() + Duration::from_hours(24));
         match &self.backend {
             StoreBackend::Postgres(pool) => sqlx::query(
-                "UPDATE evacuation_sites SET status = $2, valid_until = $3 WHERE id = $1 AND status <> 'revoked'",
-            ).bind(id).bind(status).bind(valid_until)
+                "UPDATE evacuation_sites SET status = $2, valid_until = $3::text::timestamptz WHERE id = $1 AND status <> 'revoked'",
+            ).bind(id).bind(status).bind(valid_until.map(|t| t.to_string()))
                 .execute(pool).await
                 .map(|result| result.rows_affected() > 0)
                 .map_err(|err| storage_err("review evacuation site", err)),
@@ -162,7 +200,7 @@ impl PgStore {
 
         let pool = PgPoolOptions::new()
             .max_connections(PG_MAX_CONNECTIONS)
-            .acquire_timeout(Duration::from_secs(PG_ACQUIRE_TIMEOUT_SECS))
+            .acquire_timeout(StdDuration::from_secs(PG_ACQUIRE_TIMEOUT_SECS))
             .connect(url)
             .await
             .map_err(|err| storage_err("connect to postgres", err))?;
@@ -190,7 +228,7 @@ impl PgStore {
             StoreBackend::Postgres(pool) => {
                 sqlx::query(
                     "INSERT INTO magma_tokens (app_id, token, token_type, expired_at, backoff_until, updated_at) \
-                     VALUES ($1, $2, $3, $4, $5, NOW()) \
+                     VALUES ($1, $2, $3, $4::text::timestamptz, $5::text::timestamptz, NOW()) \
                      ON CONFLICT (app_id) DO UPDATE SET \
                          token = EXCLUDED.token, \
                          token_type = EXCLUDED.token_type, \
@@ -201,8 +239,8 @@ impl PgStore {
                 .bind(&token.app_id)
                 .bind(&token.token)
                 .bind(&token.token_type)
-                .bind(token.expired_at)
-                .bind(token.backoff_until)
+                .bind(token.expired_at.to_string())
+                .bind(token.backoff_until.map(|t| t.to_string()))
                 .execute(pool)
                 .await
                 .map_err(|err| storage_err("upsert magma token", err))?;
@@ -220,7 +258,7 @@ impl PgStore {
         match &self.backend {
             StoreBackend::Postgres(pool) => {
                 let row = sqlx::query(
-                    "SELECT app_id, token, token_type, expired_at, backoff_until \
+                    "SELECT app_id, token, token_type, to_jsonb(expired_at) AS expired_at, to_jsonb(backoff_until) AS backoff_until \
                      FROM magma_tokens \
                      WHERE app_id = $1",
                 )
@@ -246,7 +284,7 @@ impl PgStore {
 
                 sqlx::query(
                     "INSERT INTO hazard_snapshots (region_id, snapshot_id, generated_at, payload, updated_at) \
-                     VALUES ($1, $2, $3, $4, NOW()) \
+                     VALUES ($1, $2, $3::text::timestamptz, $4, NOW()) \
                      ON CONFLICT (region_id) DO UPDATE SET \
                          snapshot_id = EXCLUDED.snapshot_id, \
                          generated_at = EXCLUDED.generated_at, \
@@ -255,7 +293,7 @@ impl PgStore {
                 )
                 .bind(&snapshot.region_id)
                 .bind(&snapshot.snapshot_id)
-                .bind(snapshot.generated_at)
+                .bind(snapshot.generated_at.to_string())
                 .bind(payload)
                 .execute(pool)
                 .await
@@ -306,10 +344,10 @@ impl PgStore {
                     "INSERT INTO volunteer_reports ( \
                          id, local_id, region_id, lat, lng, category, note, status, reported_at \
                      ) \
-                     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) \
+                     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::text::timestamptz) \
                      ON CONFLICT (local_id) DO UPDATE \
                          SET local_id = EXCLUDED.local_id \
-                     RETURNING id, local_id, region_id, lat, lng, category, note, status, reported_at",
+                     RETURNING id, local_id, region_id, lat, lng, category, note, status, to_jsonb(reported_at) AS reported_at",
                 )
                 .bind(Uuid::new_v4())
                 .bind(&req.local_id)
@@ -319,7 +357,7 @@ impl PgStore {
                 .bind(req.category.as_str())
                 .bind(&req.note)
                 .bind(UNVERIFIED_VOLUNTEER_STATUS)
-                .bind(req.reported_at)
+                .bind(req.reported_at.to_string())
                 .fetch_one(pool)
                 .await
                 .map_err(|err| storage_err("insert volunteer report", err))?;
@@ -355,7 +393,7 @@ impl PgStore {
         match &self.backend {
             StoreBackend::Postgres(pool) => {
                 let rows = sqlx::query(
-                    "SELECT id, local_id, region_id, lat, lng, category, note, status, reported_at \
+                    "SELECT id, local_id, region_id, lat, lng, category, note, status, to_jsonb(reported_at) AS reported_at \
                      FROM volunteer_reports \
                      WHERE region_id = $1 \
                      ORDER BY reported_at DESC, local_id",
@@ -391,7 +429,7 @@ impl PgStore {
             StoreBackend::Postgres(pool) => {
                 let row = sqlx::query(
                     "UPDATE volunteer_reports SET status = 'verified' WHERE id = $1 \
-                     RETURNING id, local_id, region_id, lat, lng, category, note, status, reported_at",
+                     RETURNING id, local_id, region_id, lat, lng, category, note, status, to_jsonb(reported_at) AS reported_at",
                 )
                 .bind(report_id)
                 .fetch_optional(pool)
@@ -423,7 +461,7 @@ impl PgStore {
             StoreBackend::Postgres(pool) => {
                 let row = sqlx::query(
                     "UPDATE volunteer_reports SET status = $2 WHERE id = $1 \
-                     RETURNING id, local_id, region_id, lat, lng, category, note, status, reported_at",
+                     RETURNING id, local_id, region_id, lat, lng, category, note, status, to_jsonb(reported_at) AS reported_at",
                 )
                 .bind(report_id)
                 .bind(UNVERIFIED_VOLUNTEER_STATUS)
@@ -476,10 +514,12 @@ fn row_to_token(row: &PgRow) -> AppResult<StoredToken> {
             .try_get("token_type")
             .map_err(|err| storage_err("decode token_type", err))?,
         expired_at: row
-            .try_get("expired_at")
+            .try_get::<sqlx::types::Json<Timestamp>, _>("expired_at")
+            .map(|v| v.0)
             .map_err(|err| storage_err("decode token expired_at", err))?,
         backoff_until: row
-            .try_get("backoff_until")
+            .try_get::<Option<sqlx::types::Json<Timestamp>>, _>("backoff_until")
+            .map(|v| v.map(|t| t.0))
             .map_err(|err| storage_err("decode token backoff_until", err))?,
     })
 }
@@ -515,7 +555,8 @@ fn row_to_report(row: &PgRow) -> AppResult<VolunteerReport> {
         source_badge: source_badge_for_status(&status).to_owned(),
         status,
         reported_at: row
-            .try_get("reported_at")
+            .try_get::<sqlx::types::Json<Timestamp>, _>("reported_at")
+            .map(|v| v.0)
             .map_err(|err| storage_err("decode report reported_at", err))?,
     })
 }
@@ -526,15 +567,18 @@ fn storage_err(context: &str, err: impl fmt::Display) -> AppError {
 
 #[cfg(test)]
 mod tests {
-    use chrono::{DateTime, TimeZone, Utc};
+    use jiff::Timestamp;
 
     use super::*;
     use crate::models::snapshot::{AdvisoriesAndPress, VolcanoSummary};
 
-    fn utc(year: i32, month: u32, day: u32, hour: u32, min: u32, sec: u32) -> DateTime<Utc> {
-        Utc.with_ymd_and_hms(year, month, day, hour, min, sec)
-            .single()
-            .expect("valid utc timestamp")
+    fn utc(year: i32, month: u32, day: u32, hour: u32, min: u32, sec: u32) -> Timestamp {
+        format!(
+            "{:04}-{:02}-{:02}T{:02}:{:02}:{:02}Z",
+            year, month, day, hour, min, sec
+        )
+        .parse::<Timestamp>()
+        .unwrap()
     }
 
     fn sample_snapshot(region_id: &str, snapshot_id: &str) -> UnifiedHazardSnapshot {
@@ -568,7 +612,7 @@ mod tests {
         region_id: &str,
         category: ReportCategory,
         note: &str,
-        reported_at: DateTime<Utc>,
+        reported_at: Timestamp,
     ) -> CreateReportRequest {
         CreateReportRequest {
             local_id: local_id.to_owned(),
@@ -579,6 +623,15 @@ mod tests {
             note: note.to_owned(),
             reported_at,
         }
+    }
+
+    #[tokio::test]
+    async fn login_reservation_is_atomic_per_credential() {
+        let db = PgStore::new_in_memory();
+        let (a, b) = tokio::join!(db.reserve_login("one"), db.reserve_login("one"));
+        assert_ne!(a.unwrap(), b.unwrap());
+        assert!(!db.reserve_login("one").await.unwrap());
+        assert!(db.reserve_login("two").await.unwrap());
     }
 
     #[tokio::test]

@@ -395,7 +395,7 @@ fn build_osm_graph(osm: OsmResponse, region_id: String, bbox: [f64; 4]) -> AppRe
     }
     Ok(RoadGraph {
         region_id,
-        version: format!("osm-{}", chrono::Utc::now().timestamp()),
+        version: format!("osm-{}", jiff::Timestamp::now().as_second()),
         max_speed_mps: 16.7,
         bbox,
         nodes: nodes.into_values().collect(),

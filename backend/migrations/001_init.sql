@@ -42,3 +42,7 @@ CREATE TABLE IF NOT EXISTS magma_tokens (
     backoff_until TIMESTAMPTZ,
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+CREATE TABLE IF NOT EXISTS magma_login_window (
+    app_id TEXT PRIMARY KEY,
+    next_login TIMESTAMPTZ NOT NULL
+);

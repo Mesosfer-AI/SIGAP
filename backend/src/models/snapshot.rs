@@ -1,4 +1,4 @@
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 
@@ -75,7 +75,8 @@ pub struct AdvisoriesAndPress {
 pub struct UnifiedHazardSnapshot {
     pub snapshot_id: String,
     pub region_id: String,
-    pub generated_at: DateTime<Utc>,
+    #[schema(value_type = String, format = DateTime)]
+    pub generated_at: Timestamp,
     pub source: String,
     #[serde(default)]
     pub uses_reported_inputs: bool,

@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { FALLBACK_REGIONS } from "../api/bffClient";
+import { HazardCredit } from "../components/HazardCredit";
 import { TopStatusBar } from "../components/TopStatusBar";
 import { VolcanoOverview } from "../components/VolcanoOverview";
 import type { VolcanoCatalogItem } from "../types/models";
@@ -28,7 +29,6 @@ test("includes catalog entries in the map selector without duplicating packaged 
     selectedVolcanoCode: "AWU",
     onSelectVolcano: () => {},
     isOffline: false,
-    snapshotUpdatedAt: null,
     theme: "light",
     onToggleTheme: () => {},
     onOpenPosko: () => {},
@@ -56,4 +56,11 @@ test("shows catalog status alongside the exit route panel", () => {
   expect(markup).toContain("Salinan katalog MAGMA");
   expect(markup).toContain("Zona rekomendasi MAGMA perlu koneksi internet.");
   expect(markup).toContain("Rute keluar zona");
+});
+
+test("credits MAGMA and does not invent a missing update time", () => {
+  const html = renderToStaticMarkup(createElement(HazardCredit, { updatedAt: null }));
+  expect(html).toContain("MAGMA Indonesia, PVMBG");
+  expect(html).toContain("bukan kanal peringatan resmi PVMBG");
+  expect(html).toContain("waktu belum tersedia");
 });

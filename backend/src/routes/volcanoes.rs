@@ -5,8 +5,8 @@ use axum::{
     extract::{Path, State},
     response::IntoResponse,
 };
-use chrono::{DateTime, Utc};
 use http::header::CACHE_CONTROL;
+use jiff::Timestamp;
 use serde::Serialize;
 use serde_json::Value;
 use utoipa::ToSchema;
@@ -41,7 +41,8 @@ pub struct VolcanoCatalogItem {
 #[derive(Serialize, ToSchema)]
 pub struct VolcanoCatalog {
     /// Time the BFF received this list from MAGMA. Legacy cached lists have no timestamp.
-    fetched_at: Option<DateTime<Utc>>,
+    #[schema(value_type = Option<String>, format = DateTime)]
+    fetched_at: Option<Timestamp>,
     volcanoes: Vec<VolcanoCatalogItem>,
 }
 
@@ -143,7 +144,9 @@ pub async fn get_catalog_hazards(
 ) -> AppResult<impl IntoResponse> {
     let code = code.trim().to_ascii_uppercase();
     if !(2..=12).contains(&code.len()) || !code.bytes().all(|b| b.is_ascii_alphanumeric()) {
-        return Err(AppError::BadRequest("invalid MAGMA volcano code".to_owned()));
+        return Err(AppError::BadRequest(
+            "invalid MAGMA volcano code".to_owned(),
+        ));
     }
 
     let (catalog, reports) = tokio::join!(
@@ -160,9 +163,14 @@ pub async fn get_catalog_hazards(
             .iter()
             .find(|item| item.gunung_api.code.trim().eq_ignore_ascii_case(&code))
     });
-    let catalog_name = volcano.map(|item| item.ga_nama_gapi.trim()).filter(|name| !name.is_empty());
+    let catalog_name = volcano
+        .map(|item| item.ga_nama_gapi.trim())
+        .filter(|name| !name.is_empty());
     let name = catalog_name
-        .or_else(|| var.map(|item| item.gunung_api.nama.trim()).filter(|name| !name.is_empty()))
+        .or_else(|| {
+            var.map(|item| item.gunung_api.nama.trim())
+                .filter(|name| !name.is_empty())
+        })
         .unwrap_or(&code);
     let official_krb_zones = catalog_krb_zones(&code, catalog_name, &state.config.pack_dir);
 
@@ -190,7 +198,8 @@ fn build_var_overlay(
     volcano: Option<&VolcanoItem>,
     var: Option<&VarItem>,
 ) -> (Value, Option<String>, RecommendationStatus) {
-    let Some((var, report)) = var.and_then(|var| Some((var, var.laporan_terakhir.as_ref()?))) else {
+    let Some((var, report)) = var.and_then(|var| Some((var, var.laporan_terakhir.as_ref()?)))
+    else {
         return (
             feature_collection_value(Vec::new()),
             None,

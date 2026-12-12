@@ -1,0 +1,773 @@
+Ekosistem,Nama,Versi,Sumber,Lisensi
+Cargo,adler2,2.0.1,https://crates.io/crates/adler2/2.0.1,0BSD OR MIT OR Apache-2.0
+Cargo,aho-corasick,1.1.5,https://crates.io/crates/aho-corasick/1.1.5,Unlicense OR MIT
+Cargo,allocator-api2,0.2.22,https://crates.io/crates/allocator-api2/0.2.22,MIT OR Apache-2.0
+Cargo,ammonia,4.2.6,https://crates.io/crates/ammonia/4.2.6,MIT OR Apache-2.0
+Cargo,approx,0.5.1,https://crates.io/crates/approx/0.5.1,Apache-2.0
+Cargo,arc-swap,1.9.5,https://crates.io/crates/arc-swap/1.9.5,MIT OR Apache-2.0
+Cargo,as-slice,0.1.5,https://crates.io/crates/as-slice/0.1.5,MIT OR Apache-2.0
+Cargo,async-compression,0.4.54,https://crates.io/crates/async-compression/0.4.54,MIT OR Apache-2.0
+Cargo,async-trait,0.1.92,https://crates.io/crates/async-trait/0.1.92,MIT OR Apache-2.0
+Cargo,atoi,2.0.0,https://crates.io/crates/atoi/2.0.0,MIT
+Cargo,atomic-polyfill,1.0.3,https://crates.io/crates/atomic-polyfill/1.0.3,MIT OR Apache-2.0
+Cargo,atomic-waker,1.1.2,https://crates.io/crates/atomic-waker/1.1.2,Apache-2.0 OR MIT
+Cargo,autocfg,1.5.1,https://crates.io/crates/autocfg/1.5.1,Apache-2.0 OR MIT
+Cargo,axum,0.8.9,https://crates.io/crates/axum/0.8.9,MIT
+Cargo,axum-core,0.5.6,https://crates.io/crates/axum-core/0.5.6,MIT
+Cargo,backon,1.7.0,https://crates.io/crates/backon/1.7.0,Apache-2.0
+Cargo,base64,0.22.1,https://crates.io/crates/base64/0.22.1,MIT OR Apache-2.0
+Cargo,base64,0.23.1,https://crates.io/crates/base64/0.23.1,MIT OR Apache-2.0
+Cargo,base64ct,1.8.3,https://crates.io/crates/base64ct/1.8.3,Apache-2.0 OR MIT
+Cargo,bitflags,2.13.2,https://crates.io/crates/bitflags/2.13.2,MIT OR Apache-2.0
+Cargo,block-buffer,0.10.4,https://crates.io/crates/block-buffer/0.10.4,MIT OR Apache-2.0
+Cargo,bumpalo,3.20.4,https://crates.io/crates/bumpalo/3.20.4,MIT OR Apache-2.0
+Cargo,byteorder,1.5.1,https://crates.io/crates/byteorder/1.5.1,Unlicense OR MIT
+Cargo,bytes,1.12.2,https://crates.io/crates/bytes/1.12.2,MIT
+Cargo,cc,1.13.0,https://crates.io/crates/cc/1.13.0,MIT OR Apache-2.0
+Cargo,cfg-if,1.0.5,https://crates.io/crates/cfg-if/1.0.5,MIT OR Apache-2.0
+Cargo,cfg_aliases,0.2.2,https://crates.io/crates/cfg_aliases/0.2.2,MIT
+Cargo,chacha20,0.10.2,https://crates.io/crates/chacha20/0.10.2,MIT OR Apache-2.0
+Cargo,combine,4.6.10,https://crates.io/crates/combine/4.6.10,MIT
+Cargo,compression-codecs,0.4.49,https://crates.io/crates/compression-codecs/0.4.49,MIT OR Apache-2.0
+Cargo,compression-core,0.4.34,https://crates.io/crates/compression-core/0.4.34,MIT OR Apache-2.0
+Cargo,const-oid,0.9.6,https://crates.io/crates/const-oid/0.9.6,Apache-2.0 OR MIT
+Cargo,cpufeatures,0.2.17,https://crates.io/crates/cpufeatures/0.2.17,MIT OR Apache-2.0
+Cargo,cpufeatures,0.3.2,https://crates.io/crates/cpufeatures/0.3.2,MIT OR Apache-2.0
+Cargo,crc,3.4.0,https://crates.io/crates/crc/3.4.0,MIT OR Apache-2.0
+Cargo,crc-catalog,2.5.0,https://crates.io/crates/crc-catalog/2.5.0,MIT OR Apache-2.0
+Cargo,crc32fast,1.5.6,https://crates.io/crates/crc32fast/1.5.6,MIT OR Apache-2.0
+Cargo,critical-section,1.2.0,https://crates.io/crates/critical-section/1.2.0,MIT OR Apache-2.0
+Cargo,crossbeam-queue,0.3.14,https://crates.io/crates/crossbeam-queue/0.3.14,MIT OR Apache-2.0
+Cargo,crossbeam-utils,0.8.23,https://crates.io/crates/crossbeam-utils/0.8.23,MIT OR Apache-2.0
+Cargo,crypto-common,0.1.7,https://crates.io/crates/crypto-common/0.1.7,MIT OR Apache-2.0
+Cargo,cssparser,0.38.0,https://crates.io/crates/cssparser/0.38.0,MPL-2.0
+Cargo,der,0.7.10,https://crates.io/crates/der/0.7.10,Apache-2.0 OR MIT
+Cargo,digest,0.10.7,https://crates.io/crates/digest/0.10.7,MIT OR Apache-2.0
+Cargo,displaydoc,0.2.7,https://crates.io/crates/displaydoc/0.2.7,MIT OR Apache-2.0
+Cargo,dotenvy,0.15.7,https://crates.io/crates/dotenvy/0.15.7,MIT
+Cargo,dtoa,1.0.11,https://crates.io/crates/dtoa/1.0.11,MIT OR Apache-2.0
+Cargo,dtoa-short,0.3.5,https://crates.io/crates/dtoa-short/0.3.5,MPL-2.0
+Cargo,either,1.19.0,https://crates.io/crates/either/1.19.0,MIT OR Apache-2.0
+Cargo,equivalent,1.0.3,https://crates.io/crates/equivalent/1.0.3,Apache-2.0 OR MIT
+Cargo,errno,0.3.15,https://crates.io/crates/errno/0.3.15,MIT OR Apache-2.0
+Cargo,etcetera,0.8.0,https://crates.io/crates/etcetera/0.8.0,MIT OR Apache-2.0
+Cargo,event-listener,5.4.2,https://crates.io/crates/event-listener/5.4.2,Apache-2.0 OR MIT
+Cargo,fastrand,2.5.0,https://crates.io/crates/fastrand/2.5.0,Apache-2.0 OR MIT
+Cargo,find-msvc-tools,0.1.17,https://crates.io/crates/find-msvc-tools/0.1.17,MIT OR Apache-2.0
+Cargo,flate2,1.1.11,https://crates.io/crates/flate2/1.1.11,MIT OR Apache-2.0
+Cargo,flume,0.11.1,https://crates.io/crates/flume/0.11.1,Apache-2.0/MIT
+Cargo,foldhash,0.1.5,https://crates.io/crates/foldhash/0.1.5,Zlib
+Cargo,form_urlencoded,1.2.3,https://crates.io/crates/form_urlencoded/1.2.3,MIT OR Apache-2.0
+Cargo,futures,0.3.34,https://crates.io/crates/futures/0.3.34,MIT OR Apache-2.0
+Cargo,futures-channel,0.3.34,https://crates.io/crates/futures-channel/0.3.34,MIT OR Apache-2.0
+Cargo,futures-core,0.3.34,https://crates.io/crates/futures-core/0.3.34,MIT OR Apache-2.0
+Cargo,futures-executor,0.3.34,https://crates.io/crates/futures-executor/0.3.34,MIT OR Apache-2.0
+Cargo,futures-intrusive,0.5.0,https://crates.io/crates/futures-intrusive/0.5.0,MIT OR Apache-2.0
+Cargo,futures-io,0.3.34,https://crates.io/crates/futures-io/0.3.34,MIT OR Apache-2.0
+Cargo,futures-macro,0.3.34,https://crates.io/crates/futures-macro/0.3.34,MIT OR Apache-2.0
+Cargo,futures-sink,0.3.34,https://crates.io/crates/futures-sink/0.3.34,MIT OR Apache-2.0
+Cargo,futures-task,0.3.34,https://crates.io/crates/futures-task/0.3.34,MIT OR Apache-2.0
+Cargo,futures-util,0.3.34,https://crates.io/crates/futures-util/0.3.34,MIT OR Apache-2.0
+Cargo,generic-array,0.12.4,https://crates.io/crates/generic-array/0.12.4,MIT
+Cargo,generic-array,0.13.3,https://crates.io/crates/generic-array/0.13.3,MIT
+Cargo,generic-array,0.14.7,https://crates.io/crates/generic-array/0.14.7,MIT
+Cargo,geo-types,0.7.21,https://crates.io/crates/geo-types/0.7.21,MIT OR Apache-2.0
+Cargo,geojson,0.24.2,https://crates.io/crates/geojson/0.24.2,MIT/Apache-2.0
+Cargo,getrandom,0.2.17,https://crates.io/crates/getrandom/0.2.17,MIT OR Apache-2.0
+Cargo,getrandom,0.4.4,https://crates.io/crates/getrandom/0.4.4,MIT OR Apache-2.0
+Cargo,hash32,0.1.1,https://crates.io/crates/hash32/0.1.1,MIT OR Apache-2.0
+Cargo,hash32,0.2.1,https://crates.io/crates/hash32/0.2.1,MIT OR Apache-2.0
+Cargo,hash32,0.3.1,https://crates.io/crates/hash32/0.3.1,MIT OR Apache-2.0
+Cargo,hashbrown,0.15.5,https://crates.io/crates/hashbrown/0.15.5,MIT OR Apache-2.0
+Cargo,hashbrown,0.17.2,https://crates.io/crates/hashbrown/0.17.2,MIT OR Apache-2.0
+Cargo,hashlink,0.10.0,https://crates.io/crates/hashlink/0.10.0,MIT OR Apache-2.0
+Cargo,heapless,0.6.1,https://crates.io/crates/heapless/0.6.1,MIT OR Apache-2.0
+Cargo,heapless,0.7.17,https://crates.io/crates/heapless/0.7.17,MIT OR Apache-2.0
+Cargo,heapless,0.8.0,https://crates.io/crates/heapless/0.8.0,MIT OR Apache-2.0
+Cargo,heapless,0.9.4,https://crates.io/crates/heapless/0.9.4,MIT OR Apache-2.0
+Cargo,heck,0.5.0,https://crates.io/crates/heck/0.5.0,MIT OR Apache-2.0
+Cargo,hex,0.4.3,https://crates.io/crates/hex/0.4.3,MIT OR Apache-2.0
+Cargo,hkdf,0.12.4,https://crates.io/crates/hkdf/0.12.4,MIT OR Apache-2.0
+Cargo,hmac,0.12.1,https://crates.io/crates/hmac/0.12.1,MIT OR Apache-2.0
+Cargo,home,0.5.12,https://crates.io/crates/home/0.5.12,MIT OR Apache-2.0
+Cargo,html-escape,0.2.15,https://crates.io/crates/html-escape/0.2.15,MIT
+Cargo,html5ever,0.40.1,https://crates.io/crates/html5ever/0.40.1,MIT OR Apache-2.0
+Cargo,http,1.6.0,https://crates.io/crates/http/1.6.0,MIT OR Apache-2.0
+Cargo,http-body,1.1.0,https://crates.io/crates/http-body/1.1.0,MIT
+Cargo,http-body-util,0.1.5,https://crates.io/crates/http-body-util/0.1.5,MIT
+Cargo,httparse,1.10.1,https://crates.io/crates/httparse/1.10.1,MIT OR Apache-2.0
+Cargo,httpdate,1.0.3,https://crates.io/crates/httpdate/1.0.3,MIT OR Apache-2.0
+Cargo,hyper,1.13.1,https://crates.io/crates/hyper/1.13.1,MIT
+Cargo,hyper-rustls,0.27.10,https://crates.io/crates/hyper-rustls/0.27.10,Apache-2.0 OR ISC OR MIT
+Cargo,hyper-util,0.1.22,https://crates.io/crates/hyper-util/0.1.22,MIT
+Cargo,icu_collections,2.4.0,https://crates.io/crates/icu_collections/2.4.0,Unicode-3.0
+Cargo,icu_locale_core,2.4.0,https://crates.io/crates/icu_locale_core/2.4.0,Unicode-3.0
+Cargo,icu_normalizer,2.4.0,https://crates.io/crates/icu_normalizer/2.4.0,Unicode-3.0
+Cargo,icu_normalizer_data,2.4.0,https://crates.io/crates/icu_normalizer_data/2.4.0,Unicode-3.0
+Cargo,icu_properties,2.4.0,https://crates.io/crates/icu_properties/2.4.0,Unicode-3.0
+Cargo,icu_properties_data,2.4.0,https://crates.io/crates/icu_properties_data/2.4.0,Unicode-3.0
+Cargo,icu_provider,2.4.0,https://crates.io/crates/icu_provider/2.4.0,Unicode-3.0
+Cargo,idna,1.1.0,https://crates.io/crates/idna/1.1.0,MIT OR Apache-2.0
+Cargo,idna_adapter,1.2.2,https://crates.io/crates/idna_adapter/1.2.2,Apache-2.0 OR MIT
+Cargo,indexmap,2.14.2,https://crates.io/crates/indexmap/2.14.2,Apache-2.0 OR MIT
+Cargo,ipnet,2.12.3,https://crates.io/crates/ipnet/2.12.3,MIT OR Apache-2.0
+Cargo,itertools,0.13.0,https://crates.io/crates/itertools/0.13.0,MIT OR Apache-2.0
+Cargo,itoa,1.0.19,https://crates.io/crates/itoa/1.0.19,MIT OR Apache-2.0
+Cargo,jiff,1.1.1,https://crates.io/crates/jiff/1.1.1,Unlicense OR MIT
+Cargo,jiff-core,1.1.1,https://crates.io/crates/jiff-core/1.1.1,Unlicense OR MIT
+Cargo,jiff-static,1.1.1,https://crates.io/crates/jiff-static/1.1.1,Unlicense OR MIT
+Cargo,js-sys,0.3.107,https://crates.io/crates/js-sys/0.3.107,MIT OR Apache-2.0
+Cargo,lazy_static,1.5.1,https://crates.io/crates/lazy_static/1.5.1,MIT OR Apache-2.0
+Cargo,libc,0.2.191,https://crates.io/crates/libc/0.2.191,MIT OR Apache-2.0
+Cargo,libm,0.2.16,https://crates.io/crates/libm/0.2.16,MIT
+Cargo,libredox,0.1.25,https://crates.io/crates/libredox/0.1.25,MIT
+Cargo,libsqlite3-sys,0.30.1,https://crates.io/crates/libsqlite3-sys/0.30.1,MIT
+Cargo,litemap,0.8.3,https://crates.io/crates/litemap/0.8.3,Unicode-3.0
+Cargo,lock_api,0.4.14,https://crates.io/crates/lock_api/0.4.14,MIT OR Apache-2.0
+Cargo,log,0.4.35,https://crates.io/crates/log/0.4.35,MIT OR Apache-2.0
+Cargo,lru-slab,0.1.3,https://crates.io/crates/lru-slab/0.1.3,MIT OR Apache-2.0 OR Zlib
+Cargo,maplit,1.0.2,https://crates.io/crates/maplit/1.0.2,MIT/Apache-2.0
+Cargo,markup5ever,0.40.0,https://crates.io/crates/markup5ever/0.40.0,MIT OR Apache-2.0
+Cargo,matchers,0.2.0,https://crates.io/crates/matchers/0.2.0,MIT
+Cargo,matchit,0.8.4,https://crates.io/crates/matchit/0.8.4,MIT AND BSD-3-Clause
+Cargo,md-5,0.10.6,https://crates.io/crates/md-5/0.10.6,MIT OR Apache-2.0
+Cargo,memchr,2.8.4,https://crates.io/crates/memchr/2.8.4,Unlicense OR MIT
+Cargo,mime,0.3.18,https://crates.io/crates/mime/0.3.18,MIT OR Apache-2.0
+Cargo,miniz_oxide,0.9.1,https://crates.io/crates/miniz_oxide/0.9.1,MIT OR Zlib OR Apache-2.0
+Cargo,mio,1.2.5,https://crates.io/crates/mio/1.2.5,MIT
+Cargo,new_debug_unreachable,1.0.6,https://crates.io/crates/new_debug_unreachable/1.0.6,MIT
+Cargo,nu-ansi-term,0.50.3,https://crates.io/crates/nu-ansi-term/0.50.3,MIT
+Cargo,num-bigint,0.4.8,https://crates.io/crates/num-bigint/0.4.8,MIT OR Apache-2.0
+Cargo,num-bigint-dig,0.8.6,https://crates.io/crates/num-bigint-dig/0.8.6,MIT/Apache-2.0
+Cargo,num-integer,0.1.47,https://crates.io/crates/num-integer/0.1.47,MIT OR Apache-2.0
+Cargo,num-iter,0.1.46,https://crates.io/crates/num-iter/0.1.46,MIT OR Apache-2.0
+Cargo,num-traits,0.2.19,https://crates.io/crates/num-traits/0.2.19,MIT OR Apache-2.0
+Cargo,once_cell,1.21.4,https://crates.io/crates/once_cell/1.21.4,MIT OR Apache-2.0
+Cargo,ordered-float,5.5.1,https://crates.io/crates/ordered-float/5.5.1,MIT
+Cargo,parking,2.2.1,https://crates.io/crates/parking/2.2.1,Apache-2.0 OR MIT
+Cargo,parking_lot,0.12.5,https://crates.io/crates/parking_lot/0.12.5,MIT OR Apache-2.0
+Cargo,parking_lot_core,0.9.12,https://crates.io/crates/parking_lot_core/0.9.12,MIT OR Apache-2.0
+Cargo,pdqselect,0.1.0,https://crates.io/crates/pdqselect/0.1.0,Apache-2.0/MIT
+Cargo,pem-rfc7468,0.7.0,https://crates.io/crates/pem-rfc7468/0.7.0,Apache-2.0 OR MIT
+Cargo,percent-encoding,2.3.2,https://crates.io/crates/percent-encoding/2.3.2,MIT OR Apache-2.0
+Cargo,phf,0.14.0,https://crates.io/crates/phf/0.14.0,MIT
+Cargo,phf_codegen,0.14.0,https://crates.io/crates/phf_codegen/0.14.0,MIT
+Cargo,phf_generator,0.14.0,https://crates.io/crates/phf_generator/0.14.0,MIT
+Cargo,phf_shared,0.14.0,https://crates.io/crates/phf_shared/0.14.0,MIT
+Cargo,pin-project-lite,0.2.19,https://crates.io/crates/pin-project-lite/0.2.19,Apache-2.0 OR MIT
+Cargo,pkcs1,0.7.5,https://crates.io/crates/pkcs1/0.7.5,Apache-2.0 OR MIT
+Cargo,pkcs8,0.10.2,https://crates.io/crates/pkcs8/0.10.2,Apache-2.0 OR MIT
+Cargo,pkg-config,0.3.34,https://crates.io/crates/pkg-config/0.3.34,MIT OR Apache-2.0
+Cargo,plain,0.2.3,https://crates.io/crates/plain/0.2.3,MIT/Apache-2.0
+Cargo,portable-atomic,1.15.0,https://crates.io/crates/portable-atomic/1.15.0,Apache-2.0 OR MIT
+Cargo,portable-atomic-util,0.2.8,https://crates.io/crates/portable-atomic-util/0.2.8,Apache-2.0 OR MIT
+Cargo,potential_utf,0.1.6,https://crates.io/crates/potential_utf/0.1.6,Unicode-3.0
+Cargo,ppv-lite86,0.2.21,https://crates.io/crates/ppv-lite86/0.2.21,MIT OR Apache-2.0
+Cargo,precomputed-hash,0.1.1,https://crates.io/crates/precomputed-hash/0.1.1,MIT
+Cargo,proc-macro2,1.0.107,https://crates.io/crates/proc-macro2/1.0.107,MIT OR Apache-2.0
+Cargo,quick-xml,0.41.0,https://crates.io/crates/quick-xml/0.41.0,MIT
+Cargo,quinn,0.11.12,https://crates.io/crates/quinn/0.11.12,MIT OR Apache-2.0
+Cargo,quinn-proto,0.11.19,https://crates.io/crates/quinn-proto/0.11.19,MIT OR Apache-2.0
+Cargo,quinn-udp,0.5.16,https://crates.io/crates/quinn-udp/0.5.16,MIT OR Apache-2.0
+Cargo,quote,1.0.47,https://crates.io/crates/quote/1.0.47,MIT OR Apache-2.0
+Cargo,r-efi,7.2.0,https://crates.io/crates/r-efi/7.2.0,MIT OR Apache-2.0 OR LGPL-2.1-or-later
+Cargo,rand,0.10.5,https://crates.io/crates/rand/0.10.5,MIT OR Apache-2.0
+Cargo,rand,0.8.8,https://crates.io/crates/rand/0.8.8,MIT OR Apache-2.0
+Cargo,rand_chacha,0.3.1,https://crates.io/crates/rand_chacha/0.3.1,MIT OR Apache-2.0
+Cargo,rand_core,0.10.1,https://crates.io/crates/rand_core/0.10.1,MIT OR Apache-2.0
+Cargo,rand_core,0.6.4,https://crates.io/crates/rand_core/0.6.4,MIT OR Apache-2.0
+Cargo,rand_pcg,0.10.3,https://crates.io/crates/rand_pcg/0.10.3,MIT OR Apache-2.0
+Cargo,redis,0.27.6,https://crates.io/crates/redis/0.27.6,BSD-3-Clause
+Cargo,redox_syscall,0.5.18,https://crates.io/crates/redox_syscall/0.5.18,MIT
+Cargo,redox_syscall,0.9.5,https://crates.io/crates/redox_syscall/0.9.5,MIT
+Cargo,regex,1.13.2,https://crates.io/crates/regex/1.13.2,MIT OR Apache-2.0
+Cargo,regex-automata,0.4.19,https://crates.io/crates/regex-automata/0.4.19,MIT OR Apache-2.0
+Cargo,regex-syntax,0.8.12,https://crates.io/crates/regex-syntax/0.8.12,MIT OR Apache-2.0
+Cargo,reqwest,0.12.28,https://crates.io/crates/reqwest/0.12.28,MIT OR Apache-2.0
+Cargo,ring,0.17.14,https://crates.io/crates/ring/0.17.14,Apache-2.0 AND ISC
+Cargo,rsa,0.9.10,https://crates.io/crates/rsa/0.9.10,MIT OR Apache-2.0
+Cargo,rstar,0.10.0,https://crates.io/crates/rstar/0.10.0,MIT OR Apache-2.0
+Cargo,rstar,0.11.0,https://crates.io/crates/rstar/0.11.0,MIT OR Apache-2.0
+Cargo,rstar,0.12.2,https://crates.io/crates/rstar/0.12.2,MIT OR Apache-2.0
+Cargo,rstar,0.13.1,https://crates.io/crates/rstar/0.13.1,MIT OR Apache-2.0
+Cargo,rstar,0.14.0,https://crates.io/crates/rstar/0.14.0,MIT OR Apache-2.0
+Cargo,rstar,0.8.4,https://crates.io/crates/rstar/0.8.4,MIT/Apache-2.0
+Cargo,rstar,0.9.3,https://crates.io/crates/rstar/0.9.3,MIT/Apache-2.0
+Cargo,rustc-hash,2.1.4,https://crates.io/crates/rustc-hash/2.1.4,Apache-2.0 OR MIT
+Cargo,rustc_version,0.4.1,https://crates.io/crates/rustc_version/0.4.1,MIT OR Apache-2.0
+Cargo,rustls,0.23.48,https://crates.io/crates/rustls/0.23.48,Apache-2.0 OR ISC OR MIT
+Cargo,rustls-pki-types,1.16.0,https://crates.io/crates/rustls-pki-types/1.16.0,MIT OR Apache-2.0
+Cargo,rustls-webpki,0.103.17,https://crates.io/crates/rustls-webpki/0.103.17,ISC
+Cargo,rustversion,1.0.23,https://crates.io/crates/rustversion/1.0.23,MIT OR Apache-2.0
+Cargo,ryu,1.0.23,https://crates.io/crates/ryu/1.0.23,Apache-2.0 OR BSL-1.0
+Cargo,scopeguard,1.2.0,https://crates.io/crates/scopeguard/1.2.0,MIT OR Apache-2.0
+Cargo,semver,1.0.28,https://crates.io/crates/semver/1.0.28,MIT OR Apache-2.0
+Cargo,serde,1.0.230,https://crates.io/crates/serde/1.0.230,MIT OR Apache-2.0
+Cargo,serde_core,1.0.230,https://crates.io/crates/serde_core/1.0.230,MIT OR Apache-2.0
+Cargo,serde_derive,1.0.230,https://crates.io/crates/serde_derive/1.0.230,MIT OR Apache-2.0
+Cargo,serde_json,1.0.157,https://crates.io/crates/serde_json/1.0.157,MIT OR Apache-2.0
+Cargo,serde_path_to_error,0.1.20,https://crates.io/crates/serde_path_to_error/0.1.20,MIT OR Apache-2.0
+Cargo,serde_urlencoded,0.7.1,https://crates.io/crates/serde_urlencoded/0.7.1,MIT/Apache-2.0
+Cargo,sha1,0.10.7,https://crates.io/crates/sha1/0.10.7,MIT OR Apache-2.0
+Cargo,sha1_smol,1.0.1,https://crates.io/crates/sha1_smol/1.0.1,BSD-3-Clause
+Cargo,sha2,0.10.9,https://crates.io/crates/sha2/0.10.9,MIT OR Apache-2.0
+Cargo,sharded-slab,0.1.7,https://crates.io/crates/sharded-slab/0.1.7,MIT
+Cargo,shlex,2.0.1,https://crates.io/crates/shlex/2.0.1,MIT OR Apache-2.0
+Cargo,signal-hook-registry,1.4.9,https://crates.io/crates/signal-hook-registry/1.4.9,MIT OR Apache-2.0
+Cargo,signature,2.2.0,https://crates.io/crates/signature/2.2.0,Apache-2.0 OR MIT
+Cargo,simd-adler32,0.3.10,https://crates.io/crates/simd-adler32/0.3.10,MIT
+Cargo,siphasher,1.0.4,https://crates.io/crates/siphasher/1.0.4,MIT OR Apache-2.0
+Cargo,slab,0.4.12,https://crates.io/crates/slab/0.4.12,MIT
+Cargo,smallvec,1.16.6,https://crates.io/crates/smallvec/1.16.6,MIT OR Apache-2.0
+Cargo,socket2,0.5.10,https://crates.io/crates/socket2/0.5.10,MIT OR Apache-2.0
+Cargo,socket2,0.6.5,https://crates.io/crates/socket2/0.6.5,MIT OR Apache-2.0
+Cargo,spin,0.9.9,https://crates.io/crates/spin/0.9.9,MIT
+Cargo,spki,0.7.3,https://crates.io/crates/spki/0.7.3,Apache-2.0 OR MIT
+Cargo,sqlx,0.8.6,https://crates.io/crates/sqlx/0.8.6,MIT OR Apache-2.0
+Cargo,sqlx-core,0.8.6,https://crates.io/crates/sqlx-core/0.8.6,MIT OR Apache-2.0
+Cargo,sqlx-macros,0.8.6,https://crates.io/crates/sqlx-macros/0.8.6,MIT OR Apache-2.0
+Cargo,sqlx-macros-core,0.8.6,https://crates.io/crates/sqlx-macros-core/0.8.6,MIT OR Apache-2.0
+Cargo,sqlx-mysql,0.8.6,https://crates.io/crates/sqlx-mysql/0.8.6,MIT OR Apache-2.0
+Cargo,sqlx-postgres,0.8.6,https://crates.io/crates/sqlx-postgres/0.8.6,MIT OR Apache-2.0
+Cargo,sqlx-sqlite,0.8.6,https://crates.io/crates/sqlx-sqlite/0.8.6,MIT OR Apache-2.0
+Cargo,stable_deref_trait,1.2.1,https://crates.io/crates/stable_deref_trait/1.2.1,MIT OR Apache-2.0
+Cargo,string_cache,0.11.0,https://crates.io/crates/string_cache/0.11.0,MIT OR Apache-2.0
+Cargo,string_cache_codegen,0.11.2,https://crates.io/crates/string_cache_codegen/0.11.2,MIT OR Apache-2.0
+Cargo,stringprep,0.1.5,https://crates.io/crates/stringprep/0.1.5,MIT/Apache-2.0
+Cargo,subtle,2.6.1,https://crates.io/crates/subtle/2.6.1,BSD-3-Clause
+Cargo,syn,2.0.119,https://crates.io/crates/syn/2.0.119,MIT OR Apache-2.0
+Cargo,syn,3.0.10,https://crates.io/crates/syn/3.0.10,MIT OR Apache-2.0
+Cargo,sync_wrapper,1.0.3,https://crates.io/crates/sync_wrapper/1.0.3,Apache-2.0
+Cargo,synstructure,0.14.0,https://crates.io/crates/synstructure/0.14.0,MIT
+Cargo,tendril,0.5.1,https://crates.io/crates/tendril/0.5.1,MIT OR Apache-2.0
+Cargo,thiserror,2.0.21,https://crates.io/crates/thiserror/2.0.21,MIT OR Apache-2.0
+Cargo,thiserror-impl,2.0.21,https://crates.io/crates/thiserror-impl/2.0.21,MIT OR Apache-2.0
+Cargo,thread_local,1.1.10,https://crates.io/crates/thread_local/1.1.10,MIT OR Apache-2.0
+Cargo,tinystr,0.8.5,https://crates.io/crates/tinystr/0.8.5,Unicode-3.0
+Cargo,tinyvec,1.13.3,https://crates.io/crates/tinyvec/1.13.3,Zlib OR Apache-2.0 OR MIT
+Cargo,tokio,1.54.1,https://crates.io/crates/tokio/1.54.1,MIT
+Cargo,tokio-macros,2.7.2,https://crates.io/crates/tokio-macros/2.7.2,MIT
+Cargo,tokio-rustls,0.26.6,https://crates.io/crates/tokio-rustls/0.26.6,MIT OR Apache-2.0
+Cargo,tokio-stream,0.1.19,https://crates.io/crates/tokio-stream/0.1.19,MIT
+Cargo,tokio-util,0.7.20,https://crates.io/crates/tokio-util/0.7.20,MIT
+Cargo,tower,0.5.3,https://crates.io/crates/tower/0.5.3,MIT
+Cargo,tower-http,0.6.11,https://crates.io/crates/tower-http/0.6.11,MIT
+Cargo,tower-layer,0.3.3,https://crates.io/crates/tower-layer/0.3.3,MIT
+Cargo,tower-service,0.3.3,https://crates.io/crates/tower-service/0.3.3,MIT
+Cargo,tracing,0.1.44,https://crates.io/crates/tracing/0.1.44,MIT
+Cargo,tracing-attributes,0.1.31,https://crates.io/crates/tracing-attributes/0.1.31,MIT
+Cargo,tracing-core,0.1.36,https://crates.io/crates/tracing-core/0.1.36,MIT
+Cargo,tracing-log,0.2.0,https://crates.io/crates/tracing-log/0.2.0,MIT
+Cargo,tracing-subscriber,0.3.23,https://crates.io/crates/tracing-subscriber/0.3.23,MIT
+Cargo,try-lock,0.2.5,https://crates.io/crates/try-lock/0.2.5,MIT
+Cargo,typenum,1.20.1,https://crates.io/crates/typenum/1.20.1,MIT OR Apache-2.0
+Cargo,unicode-bidi,0.3.18,https://crates.io/crates/unicode-bidi/0.3.18,MIT OR Apache-2.0
+Cargo,unicode-ident,1.0.27,https://crates.io/crates/unicode-ident/1.0.27,(MIT OR Apache-2.0) AND Unicode-3.0
+Cargo,unicode-normalization,0.1.26,https://crates.io/crates/unicode-normalization/0.1.26,(MIT OR Apache-2.0) AND Unicode-3.0
+Cargo,unicode-properties,0.1.5,https://crates.io/crates/unicode-properties/0.1.5,(MIT OR Apache-2.0) AND Unicode-3.0
+Cargo,untrusted,0.9.0,https://crates.io/crates/untrusted/0.9.0,ISC
+Cargo,url,2.5.9,https://crates.io/crates/url/2.5.9,MIT OR Apache-2.0
+Cargo,utf8_iter,1.1.0,https://crates.io/crates/utf8_iter/1.1.0,Apache-2.0 OR MIT
+Cargo,utf_types,1.0.0,https://crates.io/crates/utf_types/1.0.0,Apache-2.0 OR MIT
+Cargo,utoipa,6.0.0,https://crates.io/crates/utoipa/6.0.0,MIT OR Apache-2.0
+Cargo,utoipa-gen,6.0.1,https://crates.io/crates/utoipa-gen/6.0.1,MIT OR Apache-2.0
+Cargo,uuid,1.29.3,https://crates.io/crates/uuid/1.29.3,Apache-2.0 OR MIT
+Cargo,valuable,0.1.1,https://crates.io/crates/valuable/0.1.1,MIT
+Cargo,vcpkg,0.2.15,https://crates.io/crates/vcpkg/0.2.15,MIT/Apache-2.0
+Cargo,version_check,0.9.5,https://crates.io/crates/version_check/0.9.5,MIT/Apache-2.0
+Cargo,want,0.3.2,https://crates.io/crates/want/0.3.2,MIT
+Cargo,wasi,0.11.1+wasi-snapshot-preview1,https://crates.io/crates/wasi/0.11.1+wasi-snapshot-preview1,Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT
+Cargo,wasite,0.1.0,https://crates.io/crates/wasite/0.1.0,Apache-2.0 OR BSL-1.0 OR MIT
+Cargo,wasm-bindgen,0.2.130,https://crates.io/crates/wasm-bindgen/0.2.130,MIT OR Apache-2.0
+Cargo,wasm-bindgen-futures,0.4.80,https://crates.io/crates/wasm-bindgen-futures/0.4.80,MIT OR Apache-2.0
+Cargo,wasm-bindgen-macro,0.2.130,https://crates.io/crates/wasm-bindgen-macro/0.2.130,MIT OR Apache-2.0
+Cargo,wasm-bindgen-macro-support,0.2.130,https://crates.io/crates/wasm-bindgen-macro-support/0.2.130,MIT OR Apache-2.0
+Cargo,wasm-bindgen-shared,0.2.130,https://crates.io/crates/wasm-bindgen-shared/0.2.130,MIT OR Apache-2.0
+Cargo,web-sys,0.3.107,https://crates.io/crates/web-sys/0.3.107,MIT OR Apache-2.0
+Cargo,web-time,1.1.0,https://crates.io/crates/web-time/1.1.0,MIT OR Apache-2.0
+Cargo,web_atoms,0.3.0,https://crates.io/crates/web_atoms/0.3.0,MIT OR Apache-2.0
+Cargo,webpki-roots,0.26.11,https://crates.io/crates/webpki-roots/0.26.11,CDLA-Permissive-2.0
+Cargo,webpki-roots,1.0.12,https://crates.io/crates/webpki-roots/1.0.12,CDLA-Permissive-2.0
+Cargo,whoami,1.6.1,https://crates.io/crates/whoami/1.6.1,Apache-2.0 OR BSL-1.0 OR MIT
+Cargo,windows-link,0.2.1,https://crates.io/crates/windows-link/0.2.1,MIT OR Apache-2.0
+Cargo,windows-sys,0.48.0,https://crates.io/crates/windows-sys/0.48.0,MIT OR Apache-2.0
+Cargo,windows-sys,0.52.0,https://crates.io/crates/windows-sys/0.52.0,MIT OR Apache-2.0
+Cargo,windows-sys,0.61.2,https://crates.io/crates/windows-sys/0.61.2,MIT OR Apache-2.0
+Cargo,windows-targets,0.48.5,https://crates.io/crates/windows-targets/0.48.5,MIT OR Apache-2.0
+Cargo,windows-targets,0.52.6,https://crates.io/crates/windows-targets/0.52.6,MIT OR Apache-2.0
+Cargo,windows_aarch64_gnullvm,0.48.5,https://crates.io/crates/windows_aarch64_gnullvm/0.48.5,MIT OR Apache-2.0
+Cargo,windows_aarch64_gnullvm,0.52.6,https://crates.io/crates/windows_aarch64_gnullvm/0.52.6,MIT OR Apache-2.0
+Cargo,windows_aarch64_msvc,0.48.5,https://crates.io/crates/windows_aarch64_msvc/0.48.5,MIT OR Apache-2.0
+Cargo,windows_aarch64_msvc,0.52.6,https://crates.io/crates/windows_aarch64_msvc/0.52.6,MIT OR Apache-2.0
+Cargo,windows_i686_gnu,0.48.5,https://crates.io/crates/windows_i686_gnu/0.48.5,MIT OR Apache-2.0
+Cargo,windows_i686_gnu,0.52.6,https://crates.io/crates/windows_i686_gnu/0.52.6,MIT OR Apache-2.0
+Cargo,windows_i686_gnullvm,0.52.6,https://crates.io/crates/windows_i686_gnullvm/0.52.6,MIT OR Apache-2.0
+Cargo,windows_i686_msvc,0.48.5,https://crates.io/crates/windows_i686_msvc/0.48.5,MIT OR Apache-2.0
+Cargo,windows_i686_msvc,0.52.6,https://crates.io/crates/windows_i686_msvc/0.52.6,MIT OR Apache-2.0
+Cargo,windows_x86_64_gnu,0.48.5,https://crates.io/crates/windows_x86_64_gnu/0.48.5,MIT OR Apache-2.0
+Cargo,windows_x86_64_gnu,0.52.6,https://crates.io/crates/windows_x86_64_gnu/0.52.6,MIT OR Apache-2.0
+Cargo,windows_x86_64_gnullvm,0.48.5,https://crates.io/crates/windows_x86_64_gnullvm/0.48.5,MIT OR Apache-2.0
+Cargo,windows_x86_64_gnullvm,0.52.6,https://crates.io/crates/windows_x86_64_gnullvm/0.52.6,MIT OR Apache-2.0
+Cargo,windows_x86_64_msvc,0.48.5,https://crates.io/crates/windows_x86_64_msvc/0.48.5,MIT OR Apache-2.0
+Cargo,windows_x86_64_msvc,0.52.6,https://crates.io/crates/windows_x86_64_msvc/0.52.6,MIT OR Apache-2.0
+Cargo,writeable,0.6.4,https://crates.io/crates/writeable/0.6.4,Unicode-3.0
+Cargo,yoke,0.8.4,https://crates.io/crates/yoke/0.8.4,Unicode-3.0
+Cargo,yoke-derive,0.8.4,https://crates.io/crates/yoke-derive/0.8.4,Unicode-3.0
+Cargo,zerocopy,0.8.66,https://crates.io/crates/zerocopy/0.8.66,BSD-2-Clause OR Apache-2.0 OR MIT
+Cargo,zerocopy-derive,0.8.66,https://crates.io/crates/zerocopy-derive/0.8.66,BSD-2-Clause OR Apache-2.0 OR MIT
+Cargo,zerofrom,0.1.8,https://crates.io/crates/zerofrom/0.1.8,Unicode-3.0
+Cargo,zerofrom-derive,0.1.8,https://crates.io/crates/zerofrom-derive/0.1.8,Unicode-3.0
+Cargo,zeroize,1.9.2,https://crates.io/crates/zeroize/1.9.2,Apache-2.0 OR MIT
+Cargo,zerotrie,0.2.5,https://crates.io/crates/zerotrie/0.2.5,Unicode-3.0
+Cargo,zerovec,0.11.9,https://crates.io/crates/zerovec/0.11.9,Unicode-3.0
+Cargo,zerovec-derive,0.11.7,https://crates.io/crates/zerovec-derive/0.11.7,Unicode-3.0
+Cargo,zlib-rs,0.6.9,https://crates.io/crates/zlib-rs/0.6.9,Zlib
+Cargo,zmij,1.0.23,https://crates.io/crates/zmij/1.0.23,MIT
+PyPI,cryptography,51.0.1,https://pypi.org/project/cryptography/,Apache-2.0 OR BSD-3-Clause
+PyPI,meshtastic,2.7.11,https://pypi.org/project/meshtastic/,GPL-3.0-only
+PyPI,pypubsub,4.0.7,https://pypi.org/project/pypubsub/,BSD-2-Clause
+PyPI,pyshp,3.1.14,https://pypi.org/project/pyshp/,MIT
+npm,@apideck/better-ajv-errors,0.3.7,https://registry.npmjs.org/@apideck/better-ajv-errors/0.3.7,MIT
+npm,@babel/code-frame,7.29.17,https://registry.npmjs.org/@babel/code-frame/7.29.17,MIT
+npm,@babel/compat-data,7.29.17,https://registry.npmjs.org/@babel/compat-data/7.29.17,MIT
+npm,@babel/core,7.29.17,https://registry.npmjs.org/@babel/core/7.29.17,MIT
+npm,@babel/generator,7.29.17,https://registry.npmjs.org/@babel/generator/7.29.17,MIT
+npm,@babel/helper-annotate-as-pure,7.29.17,https://registry.npmjs.org/@babel/helper-annotate-as-pure/7.29.17,MIT
+npm,@babel/helper-compilation-targets,7.29.17,https://registry.npmjs.org/@babel/helper-compilation-targets/7.29.17,MIT
+npm,@babel/helper-create-class-features-plugin,7.29.18,https://registry.npmjs.org/@babel/helper-create-class-features-plugin/7.29.18,MIT
+npm,@babel/helper-create-regexp-features-plugin,7.29.17,https://registry.npmjs.org/@babel/helper-create-regexp-features-plugin/7.29.17,MIT
+npm,@babel/helper-define-polyfill-provider,0.6.8,https://registry.npmjs.org/@babel/helper-define-polyfill-provider/0.6.8,MIT
+npm,@babel/helper-globals,7.29.17,https://registry.npmjs.org/@babel/helper-globals/7.29.17,MIT
+npm,@babel/helper-member-expression-to-functions,7.29.18,https://registry.npmjs.org/@babel/helper-member-expression-to-functions/7.29.18,MIT
+npm,@babel/helper-module-imports,7.29.17,https://registry.npmjs.org/@babel/helper-module-imports/7.29.17,MIT
+npm,@babel/helper-module-transforms,7.29.17,https://registry.npmjs.org/@babel/helper-module-transforms/7.29.17,MIT
+npm,@babel/helper-optimise-call-expression,7.29.17,https://registry.npmjs.org/@babel/helper-optimise-call-expression/7.29.17,MIT
+npm,@babel/helper-plugin-utils,7.29.17,https://registry.npmjs.org/@babel/helper-plugin-utils/7.29.17,MIT
+npm,@babel/helper-remap-async-to-generator,7.29.17,https://registry.npmjs.org/@babel/helper-remap-async-to-generator/7.29.17,MIT
+npm,@babel/helper-replace-supers,7.29.17,https://registry.npmjs.org/@babel/helper-replace-supers/7.29.17,MIT
+npm,@babel/helper-skip-transparent-expression-wrappers,7.29.17,https://registry.npmjs.org/@babel/helper-skip-transparent-expression-wrappers/7.29.17,MIT
+npm,@babel/helper-string-parser,7.29.17,https://registry.npmjs.org/@babel/helper-string-parser/7.29.17,MIT
+npm,@babel/helper-validator-identifier,7.29.17,https://registry.npmjs.org/@babel/helper-validator-identifier/7.29.17,MIT
+npm,@babel/helper-validator-option,7.29.17,https://registry.npmjs.org/@babel/helper-validator-option/7.29.17,MIT
+npm,@babel/helper-wrap-function,7.29.18,https://registry.npmjs.org/@babel/helper-wrap-function/7.29.18,MIT
+npm,@babel/helpers,7.29.17,https://registry.npmjs.org/@babel/helpers/7.29.17,MIT
+npm,@babel/parser,7.29.18,https://registry.npmjs.org/@babel/parser/7.29.18,MIT
+npm,@babel/plugin-bugfix-firefox-class-in-computed-class-key,7.29.17,https://registry.npmjs.org/@babel/plugin-bugfix-firefox-class-in-computed-class-key/7.29.17,MIT
+npm,@babel/plugin-bugfix-safari-class-field-initializer-scope,7.29.17,https://registry.npmjs.org/@babel/plugin-bugfix-safari-class-field-initializer-scope/7.29.17,MIT
+npm,@babel/plugin-bugfix-safari-id-destructuring-collision-in-function-expression,7.29.17,https://registry.npmjs.org/@babel/plugin-bugfix-safari-id-destructuring-collision-in-function-expression/7.29.17,MIT
+npm,@babel/plugin-bugfix-safari-rest-destructuring-rhs-array,7.29.17,https://registry.npmjs.org/@babel/plugin-bugfix-safari-rest-destructuring-rhs-array/7.29.17,MIT
+npm,@babel/plugin-bugfix-v8-spread-parameters-in-optional-chaining,7.29.17,https://registry.npmjs.org/@babel/plugin-bugfix-v8-spread-parameters-in-optional-chaining/7.29.17,MIT
+npm,@babel/plugin-bugfix-v8-static-class-fields-redefine-readonly,7.29.17,https://registry.npmjs.org/@babel/plugin-bugfix-v8-static-class-fields-redefine-readonly/7.29.17,MIT
+npm,@babel/plugin-proposal-private-property-in-object,7.21.0-placeholder-for-preset-env.2,https://registry.npmjs.org/@babel/plugin-proposal-private-property-in-object/7.21.0-placeholder-for-preset-env.2,MIT
+npm,@babel/plugin-syntax-import-assertions,7.29.17,https://registry.npmjs.org/@babel/plugin-syntax-import-assertions/7.29.17,MIT
+npm,@babel/plugin-syntax-import-attributes,7.29.17,https://registry.npmjs.org/@babel/plugin-syntax-import-attributes/7.29.17,MIT
+npm,@babel/plugin-syntax-unicode-sets-regex,7.18.6,https://registry.npmjs.org/@babel/plugin-syntax-unicode-sets-regex/7.18.6,MIT
+npm,@babel/plugin-transform-arrow-functions,7.29.17,https://registry.npmjs.org/@babel/plugin-transform-arrow-functions/7.29.17,MIT
+npm,@babel/plugin-transform-async-generator-functions,7.29.18,https://registry.npmjs.org/@babel/plugin-transform-async-generator-functions/7.29.18,MIT
+npm,@babel/plugin-transform-async-to-generator,7.29.17,https://registry.npmjs.org/@babel/plugin-transform-async-to-generator/7.29.17,MIT
+npm,@babel/plugin-transform-block-scoped-functions,7.29.17,https://registry.npmjs.org/@babel/plugin-transform-block-scoped-functions/7.29.17,MIT
+npm,@babel/plugin-transform-block-scoping,7.29.18,https://registry.npmjs.org/@babel/plugin-transform-block-scoping/7.29.18,MIT
+npm,@babel/plugin-transform-class-properties,7.29.17,https://registry.npmjs.org/@babel/plugin-transform-class-properties/7.29.17,MIT
+npm,@babel/plugin-transform-class-static-block,7.29.17,https://registry.npmjs.org/@babel/plugin-transform-class-static-block/7.29.17,MIT
+npm,@babel/plugin-transform-classes,7.29.17,https://registry.npmjs.org/@babel/plugin-transform-classes/7.29.17,MIT
+npm,@babel/plugin-transform-computed-properties,7.29.17,https://registry.npmjs.org/@babel/plugin-transform-computed-properties/7.29.17,MIT
+npm,@babel/plugin-transform-destructuring,7.29.17,https://registry.npmjs.org/@babel/plugin-transform-destructuring/7.29.17,MIT
+npm,@babel/plugin-transform-dotall-regex,7.29.17,https://registry.npmjs.org/@babel/plugin-transform-dotall-regex/7.29.17,MIT
+npm,@babel/plugin-transform-duplicate-keys,7.29.17,https://registry.npmjs.org/@babel/plugin-transform-duplicate-keys/7.29.17,MIT
+npm,@babel/plugin-transform-duplicate-named-capturing-groups-regex,7.29.17,https://registry.npmjs.org/@babel/plugin-transform-duplicate-named-capturing-groups-regex/7.29.17,MIT
+npm,@babel/plugin-transform-dynamic-import,7.29.17,https://registry.npmjs.org/@babel/plugin-transform-dynamic-import/7.29.17,MIT
+npm,@babel/plugin-transform-explicit-resource-management,7.29.17,https://registry.npmjs.org/@babel/plugin-transform-explicit-resource-management/7.29.17,MIT
+npm,@babel/plugin-transform-exponentiation-operator,7.29.17,https://registry.npmjs.org/@babel/plugin-transform-exponentiation-operator/7.29.17,MIT
+npm,@babel/plugin-transform-export-namespace-from,7.29.17,https://registry.npmjs.org/@babel/plugin-transform-export-namespace-from/7.29.17,MIT
+npm,@babel/plugin-transform-for-of,7.29.17,https://registry.npmjs.org/@babel/plugin-transform-for-of/7.29.17,MIT
+npm,@babel/plugin-transform-function-name,7.29.17,https://registry.npmjs.org/@babel/plugin-transform-function-name/7.29.17,MIT
+npm,@babel/plugin-transform-json-strings,7.29.17,https://registry.npmjs.org/@babel/plugin-transform-json-strings/7.29.17,MIT
+npm,@babel/plugin-transform-literals,7.29.17,https://registry.npmjs.org/@babel/plugin-transform-literals/7.29.17,MIT
+npm,@babel/plugin-transform-logical-assignment-operators,7.29.17,https://registry.npmjs.org/@babel/plugin-transform-logical-assignment-operators/7.29.17,MIT
+npm,@babel/plugin-transform-member-expression-literals,7.29.17,https://registry.npmjs.org/@babel/plugin-transform-member-expression-literals/7.29.17,MIT
+npm,@babel/plugin-transform-modules-amd,7.29.17,https://registry.npmjs.org/@babel/plugin-transform-modules-amd/7.29.17,MIT
+npm,@babel/plugin-transform-modules-commonjs,7.29.17,https://registry.npmjs.org/@babel/plugin-transform-modules-commonjs/7.29.17,MIT
+npm,@babel/plugin-transform-modules-systemjs,7.29.18,https://registry.npmjs.org/@babel/plugin-transform-modules-systemjs/7.29.18,MIT
+npm,@babel/plugin-transform-modules-umd,7.29.17,https://registry.npmjs.org/@babel/plugin-transform-modules-umd/7.29.17,MIT
+npm,@babel/plugin-transform-named-capturing-groups-regex,7.29.17,https://registry.npmjs.org/@babel/plugin-transform-named-capturing-groups-regex/7.29.17,MIT
+npm,@babel/plugin-transform-new-target,7.29.17,https://registry.npmjs.org/@babel/plugin-transform-new-target/7.29.17,MIT
+npm,@babel/plugin-transform-nullish-coalescing-operator,7.29.17,https://registry.npmjs.org/@babel/plugin-transform-nullish-coalescing-operator/7.29.17,MIT
+npm,@babel/plugin-transform-numeric-separator,7.29.17,https://registry.npmjs.org/@babel/plugin-transform-numeric-separator/7.29.17,MIT
+npm,@babel/plugin-transform-object-rest-spread,7.29.17,https://registry.npmjs.org/@babel/plugin-transform-object-rest-spread/7.29.17,MIT
+npm,@babel/plugin-transform-object-super,7.29.17,https://registry.npmjs.org/@babel/plugin-transform-object-super/7.29.17,MIT
+npm,@babel/plugin-transform-optional-catch-binding,7.29.17,https://registry.npmjs.org/@babel/plugin-transform-optional-catch-binding/7.29.17,MIT
+npm,@babel/plugin-transform-optional-chaining,7.29.17,https://registry.npmjs.org/@babel/plugin-transform-optional-chaining/7.29.17,MIT
+npm,@babel/plugin-transform-parameters,7.29.17,https://registry.npmjs.org/@babel/plugin-transform-parameters/7.29.17,MIT
+npm,@babel/plugin-transform-private-methods,7.29.17,https://registry.npmjs.org/@babel/plugin-transform-private-methods/7.29.17,MIT
+npm,@babel/plugin-transform-private-property-in-object,7.29.17,https://registry.npmjs.org/@babel/plugin-transform-private-property-in-object/7.29.17,MIT
+npm,@babel/plugin-transform-property-literals,7.29.17,https://registry.npmjs.org/@babel/plugin-transform-property-literals/7.29.17,MIT
+npm,@babel/plugin-transform-regenerator,7.29.18,https://registry.npmjs.org/@babel/plugin-transform-regenerator/7.29.18,MIT
+npm,@babel/plugin-transform-regexp-modifiers,7.29.17,https://registry.npmjs.org/@babel/plugin-transform-regexp-modifiers/7.29.17,MIT
+npm,@babel/plugin-transform-reserved-words,7.29.17,https://registry.npmjs.org/@babel/plugin-transform-reserved-words/7.29.17,MIT
+npm,@babel/plugin-transform-shorthand-properties,7.29.17,https://registry.npmjs.org/@babel/plugin-transform-shorthand-properties/7.29.17,MIT
+npm,@babel/plugin-transform-spread,7.29.18,https://registry.npmjs.org/@babel/plugin-transform-spread/7.29.18,MIT
+npm,@babel/plugin-transform-sticky-regex,7.29.17,https://registry.npmjs.org/@babel/plugin-transform-sticky-regex/7.29.17,MIT
+npm,@babel/plugin-transform-template-literals,7.29.17,https://registry.npmjs.org/@babel/plugin-transform-template-literals/7.29.17,MIT
+npm,@babel/plugin-transform-typeof-symbol,7.29.17,https://registry.npmjs.org/@babel/plugin-transform-typeof-symbol/7.29.17,MIT
+npm,@babel/plugin-transform-unicode-escapes,7.29.17,https://registry.npmjs.org/@babel/plugin-transform-unicode-escapes/7.29.17,MIT
+npm,@babel/plugin-transform-unicode-property-regex,7.29.17,https://registry.npmjs.org/@babel/plugin-transform-unicode-property-regex/7.29.17,MIT
+npm,@babel/plugin-transform-unicode-regex,7.29.17,https://registry.npmjs.org/@babel/plugin-transform-unicode-regex/7.29.17,MIT
+npm,@babel/plugin-transform-unicode-sets-regex,7.29.17,https://registry.npmjs.org/@babel/plugin-transform-unicode-sets-regex/7.29.17,MIT
+npm,@babel/preset-env,7.29.17,https://registry.npmjs.org/@babel/preset-env/7.29.17,MIT
+npm,@babel/preset-modules,0.1.6-no-external-plugins,https://registry.npmjs.org/@babel/preset-modules/0.1.6-no-external-plugins,MIT
+npm,@babel/runtime,7.29.17,https://registry.npmjs.org/@babel/runtime/7.29.17,MIT
+npm,@babel/template,7.29.17,https://registry.npmjs.org/@babel/template/7.29.17,MIT
+npm,@babel/traverse,7.29.18,https://registry.npmjs.org/@babel/traverse/7.29.18,MIT
+npm,@babel/types,7.29.18,https://registry.npmjs.org/@babel/types/7.29.18,MIT
+npm,@emnapi/core,1.11.3,https://registry.npmjs.org/@emnapi/core/1.11.3,MIT
+npm,@emnapi/runtime,1.11.3,https://registry.npmjs.org/@emnapi/runtime/1.11.3,MIT
+npm,@emnapi/wasi-threads,1.2.3,https://registry.npmjs.org/@emnapi/wasi-threads/1.2.3,MIT
+npm,@fontsource/ibm-plex-mono,5.3.2,https://registry.npmjs.org/@fontsource/ibm-plex-mono/5.3.2,OFL-1.1
+npm,@fontsource/plus-jakarta-sans,5.3.1,https://registry.npmjs.org/@fontsource/plus-jakarta-sans/5.3.1,OFL-1.1
+npm,@isaacs/nonrecursive-glob-match,1.1.0,https://registry.npmjs.org/@isaacs/nonrecursive-glob-match/1.1.0,BlueOak-1.0.0
+npm,@jridgewell/gen-mapping,0.3.13,https://registry.npmjs.org/@jridgewell/gen-mapping/0.3.13,MIT
+npm,@jridgewell/remapping,2.3.5,https://registry.npmjs.org/@jridgewell/remapping/2.3.5,MIT
+npm,@jridgewell/resolve-uri,3.1.3,https://registry.npmjs.org/@jridgewell/resolve-uri/3.1.3,MIT
+npm,@jridgewell/source-map,0.3.11,https://registry.npmjs.org/@jridgewell/source-map/0.3.11,MIT
+npm,@jridgewell/sourcemap-codec,1.6.0,https://registry.npmjs.org/@jridgewell/sourcemap-codec/1.6.0,MIT
+npm,@jridgewell/trace-mapping,0.3.31,https://registry.npmjs.org/@jridgewell/trace-mapping/0.3.31,MIT
+npm,@mapbox/jsonlint-lines-primitives,2.0.3,https://registry.npmjs.org/@mapbox/jsonlint-lines-primitives/2.0.3,MIT
+npm,@mapbox/point-geometry,1.1.0,https://registry.npmjs.org/@mapbox/point-geometry/1.1.0,ISC
+npm,@mapbox/tiny-sdf,2.3.0,https://registry.npmjs.org/@mapbox/tiny-sdf/2.3.0,BSD-2-Clause
+npm,@mapbox/unitbezier,1.0.0,https://registry.npmjs.org/@mapbox/unitbezier/1.0.0,BSD-2-Clause
+npm,@mapbox/vector-tile,3.0.0,https://registry.npmjs.org/@mapbox/vector-tile/3.0.0,BSD-3-Clause
+npm,@maplibre/geojson-vt,7.0.1,https://registry.npmjs.org/@maplibre/geojson-vt/7.0.1,ISC
+npm,@maplibre/maplibre-gl-style-spec,27.2.0,https://registry.npmjs.org/@maplibre/maplibre-gl-style-spec/27.2.0,ISC
+npm,@maplibre/mlt,1.4.0,https://registry.npmjs.org/@maplibre/mlt/1.4.0,(MIT OR Apache-2.0)
+npm,@maplibre/vt-pbf,4.3.3,https://registry.npmjs.org/@maplibre/vt-pbf/4.3.3,MIT
+npm,@napi-rs/wasm-runtime,1.3.0,https://registry.npmjs.org/@napi-rs/wasm-runtime/1.3.0,MIT
+npm,@oxc-project/types,0.161.0,https://registry.npmjs.org/@oxc-project/types/0.161.0,MIT
+npm,@rolldown/binding-android-arm-eabi,1.4.0,https://registry.npmjs.org/@rolldown/binding-android-arm-eabi/1.4.0,MIT
+npm,@rolldown/binding-android-arm64,1.4.0,https://registry.npmjs.org/@rolldown/binding-android-arm64/1.4.0,MIT
+npm,@rolldown/binding-darwin-arm64,1.4.0,https://registry.npmjs.org/@rolldown/binding-darwin-arm64/1.4.0,MIT
+npm,@rolldown/binding-darwin-x64,1.4.0,https://registry.npmjs.org/@rolldown/binding-darwin-x64/1.4.0,MIT
+npm,@rolldown/binding-freebsd-x64,1.4.0,https://registry.npmjs.org/@rolldown/binding-freebsd-x64/1.4.0,MIT
+npm,@rolldown/binding-linux-arm-gnueabihf,1.4.0,https://registry.npmjs.org/@rolldown/binding-linux-arm-gnueabihf/1.4.0,MIT
+npm,@rolldown/binding-linux-arm64-gnu,1.4.0,https://registry.npmjs.org/@rolldown/binding-linux-arm64-gnu/1.4.0,MIT
+npm,@rolldown/binding-linux-arm64-musl,1.4.0,https://registry.npmjs.org/@rolldown/binding-linux-arm64-musl/1.4.0,MIT
+npm,@rolldown/binding-linux-ppc64-gnu,1.4.0,https://registry.npmjs.org/@rolldown/binding-linux-ppc64-gnu/1.4.0,MIT
+npm,@rolldown/binding-linux-s390x-gnu,1.4.0,https://registry.npmjs.org/@rolldown/binding-linux-s390x-gnu/1.4.0,MIT
+npm,@rolldown/binding-linux-x64-gnu,1.4.0,https://registry.npmjs.org/@rolldown/binding-linux-x64-gnu/1.4.0,MIT
+npm,@rolldown/binding-linux-x64-musl,1.4.0,https://registry.npmjs.org/@rolldown/binding-linux-x64-musl/1.4.0,MIT
+npm,@rolldown/binding-openharmony-arm64,1.4.0,https://registry.npmjs.org/@rolldown/binding-openharmony-arm64/1.4.0,MIT
+npm,@rolldown/binding-wasm32-wasi,1.4.0,https://registry.npmjs.org/@rolldown/binding-wasm32-wasi/1.4.0,MIT
+npm,@rolldown/binding-win32-arm64-msvc,1.4.0,https://registry.npmjs.org/@rolldown/binding-win32-arm64-msvc/1.4.0,MIT
+npm,@rolldown/binding-win32-x64-msvc,1.4.0,https://registry.npmjs.org/@rolldown/binding-win32-x64-msvc/1.4.0,MIT
+npm,@rolldown/pluginutils,1.1.2,https://registry.npmjs.org/@rolldown/pluginutils/1.1.2,MIT
+npm,@rollup/plugin-babel,6.1.0,https://registry.npmjs.org/@rollup/plugin-babel/6.1.0,MIT
+npm,@rollup/plugin-node-resolve,16.1.0,https://registry.npmjs.org/@rollup/plugin-node-resolve/16.1.0,MIT
+npm,@rollup/plugin-replace,6.1.0,https://registry.npmjs.org/@rollup/plugin-replace/6.1.0,MIT
+npm,@rollup/plugin-terser,1.1.0,https://registry.npmjs.org/@rollup/plugin-terser/1.1.0,MIT
+npm,@rollup/pluginutils,5.6.1,https://registry.npmjs.org/@rollup/pluginutils/5.6.1,MIT
+npm,@rollup/rollup-android-arm-eabi,4.70.2,https://registry.npmjs.org/@rollup/rollup-android-arm-eabi/4.70.2,MIT
+npm,@rollup/rollup-android-arm64,4.70.2,https://registry.npmjs.org/@rollup/rollup-android-arm64/4.70.2,MIT
+npm,@rollup/rollup-android-x64,4.70.2,https://registry.npmjs.org/@rollup/rollup-android-x64/4.70.2,MIT
+npm,@rollup/rollup-darwin-arm64,4.70.2,https://registry.npmjs.org/@rollup/rollup-darwin-arm64/4.70.2,MIT
+npm,@rollup/rollup-darwin-x64,4.70.2,https://registry.npmjs.org/@rollup/rollup-darwin-x64/4.70.2,MIT
+npm,@rollup/rollup-freebsd-arm64,4.70.2,https://registry.npmjs.org/@rollup/rollup-freebsd-arm64/4.70.2,MIT
+npm,@rollup/rollup-freebsd-x64,4.70.2,https://registry.npmjs.org/@rollup/rollup-freebsd-x64/4.70.2,MIT
+npm,@rollup/rollup-linux-arm-gnueabihf,4.70.2,https://registry.npmjs.org/@rollup/rollup-linux-arm-gnueabihf/4.70.2,MIT
+npm,@rollup/rollup-linux-arm-musleabihf,4.70.2,https://registry.npmjs.org/@rollup/rollup-linux-arm-musleabihf/4.70.2,MIT
+npm,@rollup/rollup-linux-arm64-gnu,4.70.2,https://registry.npmjs.org/@rollup/rollup-linux-arm64-gnu/4.70.2,MIT
+npm,@rollup/rollup-linux-arm64-musl,4.70.2,https://registry.npmjs.org/@rollup/rollup-linux-arm64-musl/4.70.2,MIT
+npm,@rollup/rollup-linux-loong64-gnu,4.70.2,https://registry.npmjs.org/@rollup/rollup-linux-loong64-gnu/4.70.2,MIT
+npm,@rollup/rollup-linux-loong64-musl,4.70.2,https://registry.npmjs.org/@rollup/rollup-linux-loong64-musl/4.70.2,MIT
+npm,@rollup/rollup-linux-ppc64-gnu,4.70.2,https://registry.npmjs.org/@rollup/rollup-linux-ppc64-gnu/4.70.2,MIT
+npm,@rollup/rollup-linux-ppc64-musl,4.70.2,https://registry.npmjs.org/@rollup/rollup-linux-ppc64-musl/4.70.2,MIT
+npm,@rollup/rollup-linux-riscv64-gnu,4.70.2,https://registry.npmjs.org/@rollup/rollup-linux-riscv64-gnu/4.70.2,MIT
+npm,@rollup/rollup-linux-riscv64-musl,4.70.2,https://registry.npmjs.org/@rollup/rollup-linux-riscv64-musl/4.70.2,MIT
+npm,@rollup/rollup-linux-s390x-gnu,4.70.2,https://registry.npmjs.org/@rollup/rollup-linux-s390x-gnu/4.70.2,MIT
+npm,@rollup/rollup-linux-x64-gnu,4.70.2,https://registry.npmjs.org/@rollup/rollup-linux-x64-gnu/4.70.2,MIT
+npm,@rollup/rollup-linux-x64-musl,4.70.2,https://registry.npmjs.org/@rollup/rollup-linux-x64-musl/4.70.2,MIT
+npm,@rollup/rollup-openbsd-x64,4.70.2,https://registry.npmjs.org/@rollup/rollup-openbsd-x64/4.70.2,MIT
+npm,@rollup/rollup-openharmony-arm64,4.70.2,https://registry.npmjs.org/@rollup/rollup-openharmony-arm64/4.70.2,MIT
+npm,@rollup/rollup-win32-arm64-msvc,4.70.2,https://registry.npmjs.org/@rollup/rollup-win32-arm64-msvc/4.70.2,MIT
+npm,@rollup/rollup-win32-ia32-msvc,4.70.2,https://registry.npmjs.org/@rollup/rollup-win32-ia32-msvc/4.70.2,MIT
+npm,@rollup/rollup-win32-x64-gnu,4.70.2,https://registry.npmjs.org/@rollup/rollup-win32-x64-gnu/4.70.2,MIT
+npm,@rollup/rollup-win32-x64-msvc,4.70.2,https://registry.npmjs.org/@rollup/rollup-win32-x64-msvc/4.70.2,MIT
+npm,@tailwindcss/node,4.3.5,https://registry.npmjs.org/@tailwindcss/node/4.3.5,MIT
+npm,@tailwindcss/oxide,4.3.5,https://registry.npmjs.org/@tailwindcss/oxide/4.3.5,MIT
+npm,@tailwindcss/oxide-android-arm64,4.3.5,https://registry.npmjs.org/@tailwindcss/oxide-android-arm64/4.3.5,MIT
+npm,@tailwindcss/oxide-darwin-arm64,4.3.5,https://registry.npmjs.org/@tailwindcss/oxide-darwin-arm64/4.3.5,MIT
+npm,@tailwindcss/oxide-darwin-x64,4.3.5,https://registry.npmjs.org/@tailwindcss/oxide-darwin-x64/4.3.5,MIT
+npm,@tailwindcss/oxide-freebsd-x64,4.3.5,https://registry.npmjs.org/@tailwindcss/oxide-freebsd-x64/4.3.5,MIT
+npm,@tailwindcss/oxide-linux-arm-gnueabihf,4.3.5,https://registry.npmjs.org/@tailwindcss/oxide-linux-arm-gnueabihf/4.3.5,MIT
+npm,@tailwindcss/oxide-linux-arm64-gnu,4.3.5,https://registry.npmjs.org/@tailwindcss/oxide-linux-arm64-gnu/4.3.5,MIT
+npm,@tailwindcss/oxide-linux-arm64-musl,4.3.5,https://registry.npmjs.org/@tailwindcss/oxide-linux-arm64-musl/4.3.5,MIT
+npm,@tailwindcss/oxide-linux-x64-gnu,4.3.5,https://registry.npmjs.org/@tailwindcss/oxide-linux-x64-gnu/4.3.5,MIT
+npm,@tailwindcss/oxide-linux-x64-musl,4.3.5,https://registry.npmjs.org/@tailwindcss/oxide-linux-x64-musl/4.3.5,MIT
+npm,@tailwindcss/oxide-wasm32-wasi,4.3.5,https://registry.npmjs.org/@tailwindcss/oxide-wasm32-wasi/4.3.5,MIT
+npm,@tailwindcss/oxide-win32-arm64-msvc,4.3.5,https://registry.npmjs.org/@tailwindcss/oxide-win32-arm64-msvc/4.3.5,MIT
+npm,@tailwindcss/oxide-win32-x64-msvc,4.3.5,https://registry.npmjs.org/@tailwindcss/oxide-win32-x64-msvc/4.3.5,MIT
+npm,@tailwindcss/vite,4.3.5,https://registry.npmjs.org/@tailwindcss/vite/4.3.5,MIT
+npm,@trickfilm400/rollup-plugin-off-main-thread,3.0.0-pre1,https://registry.npmjs.org/@trickfilm400/rollup-plugin-off-main-thread/3.0.0-pre1,Apache-2.0
+npm,@tybys/wasm-util,0.10.5,https://registry.npmjs.org/@tybys/wasm-util/0.10.5,MIT
+npm,@types/estree,1.0.11,https://registry.npmjs.org/@types/estree/1.0.11,MIT
+npm,@types/geojson,7946.0.16,https://registry.npmjs.org/@types/geojson/7946.0.16,MIT
+npm,@types/prop-types,15.7.15,https://registry.npmjs.org/@types/prop-types/15.7.15,MIT
+npm,@types/react,18.3.32,https://registry.npmjs.org/@types/react/18.3.32,MIT
+npm,@types/react-dom,18.3.7,https://registry.npmjs.org/@types/react-dom/18.3.7,MIT
+npm,@types/resolve,1.20.2,https://registry.npmjs.org/@types/resolve/1.20.2,MIT
+npm,@types/trusted-types,2.0.7,https://registry.npmjs.org/@types/trusted-types/2.0.7,MIT
+npm,@vitejs/plugin-react,6.3.1,https://registry.npmjs.org/@vitejs/plugin-react/6.3.1,MIT
+npm,acorn,8.19.0,https://registry.npmjs.org/acorn/8.19.0,MIT
+npm,ajv,8.20.0,https://registry.npmjs.org/ajv/8.20.0,MIT
+npm,array-buffer-byte-length,1.0.2,https://registry.npmjs.org/array-buffer-byte-length/1.0.2,MIT
+npm,arraybuffer.prototype.slice,1.0.4,https://registry.npmjs.org/arraybuffer.prototype.slice/1.0.4,MIT
+npm,async,3.2.6,https://registry.npmjs.org/async/3.2.6,MIT
+npm,async-function,1.0.0,https://registry.npmjs.org/async-function/1.0.0,MIT
+npm,at-least-node,1.0.0,https://registry.npmjs.org/at-least-node/1.0.0,ISC
+npm,available-typed-arrays,1.0.7,https://registry.npmjs.org/available-typed-arrays/1.0.7,MIT
+npm,babel-plugin-polyfill-corejs2,0.4.17,https://registry.npmjs.org/babel-plugin-polyfill-corejs2/0.4.17,MIT
+npm,babel-plugin-polyfill-corejs3,0.14.2,https://registry.npmjs.org/babel-plugin-polyfill-corejs3/0.14.2,MIT
+npm,babel-plugin-polyfill-regenerator,0.6.8,https://registry.npmjs.org/babel-plugin-polyfill-regenerator/0.6.8,MIT
+npm,balanced-match,1.0.2,https://registry.npmjs.org/balanced-match/1.0.2,MIT
+npm,balanced-match,4.0.4,https://registry.npmjs.org/balanced-match/4.0.4,MIT
+npm,baseline-browser-mapping,2.11.43,https://registry.npmjs.org/baseline-browser-mapping/2.11.43,Apache-2.0
+npm,bidi-js,1.1.0,https://registry.npmjs.org/bidi-js/1.1.0,MIT
+npm,brace-expansion,2.1.8,https://registry.npmjs.org/brace-expansion/2.1.8,MIT
+npm,brace-expansion,5.1.4,https://registry.npmjs.org/brace-expansion/5.1.4,MIT
+npm,browserslist,4.29.6,https://registry.npmjs.org/browserslist/4.29.6,MIT
+npm,buffer-from,1.1.2,https://registry.npmjs.org/buffer-from/1.1.2,MIT
+npm,call-bind,1.0.9,https://registry.npmjs.org/call-bind/1.0.9,MIT
+npm,call-bind-apply-helpers,1.0.2,https://registry.npmjs.org/call-bind-apply-helpers/1.0.2,MIT
+npm,call-bound,1.0.4,https://registry.npmjs.org/call-bound/1.0.4,MIT
+npm,caniuse-lite,1.0.30001832,https://registry.npmjs.org/caniuse-lite/1.0.30001832,CC-BY-4.0
+npm,commander,2.20.3,https://registry.npmjs.org/commander/2.20.3,MIT
+npm,common-tags,1.8.2,https://registry.npmjs.org/common-tags/1.8.2,MIT
+npm,convert-source-map,2.0.0,https://registry.npmjs.org/convert-source-map/2.0.0,MIT
+npm,core-js-compat,3.51.0,https://registry.npmjs.org/core-js-compat/3.51.0,MIT
+npm,crypto-random-string,2.0.0,https://registry.npmjs.org/crypto-random-string/2.0.0,MIT
+npm,csstype,3.2.4,https://registry.npmjs.org/csstype/3.2.4,MIT
+npm,data-view-buffer,1.0.2,https://registry.npmjs.org/data-view-buffer/1.0.2,MIT
+npm,data-view-byte-length,1.0.2,https://registry.npmjs.org/data-view-byte-length/1.0.2,MIT
+npm,data-view-byte-offset,1.0.1,https://registry.npmjs.org/data-view-byte-offset/1.0.1,MIT
+npm,debug,4.4.3,https://registry.npmjs.org/debug/4.4.3,MIT
+npm,deepmerge,4.3.1,https://registry.npmjs.org/deepmerge/4.3.1,MIT
+npm,define-data-property,1.1.4,https://registry.npmjs.org/define-data-property/1.1.4,MIT
+npm,define-properties,1.2.1,https://registry.npmjs.org/define-properties/1.2.1,MIT
+npm,detect-libc,2.1.2,https://registry.npmjs.org/detect-libc/2.1.2,Apache-2.0
+npm,dexie,4.4.7,https://registry.npmjs.org/dexie/4.4.7,Apache-2.0
+npm,dunder-proto,1.0.1,https://registry.npmjs.org/dunder-proto/1.0.1,MIT
+npm,earcut,3.2.4,https://registry.npmjs.org/earcut/3.2.4,ISC
+npm,ejs,3.1.10,https://registry.npmjs.org/ejs/3.1.10,Apache-2.0
+npm,electron-to-chromium,1.5.506,https://registry.npmjs.org/electron-to-chromium/1.5.506,ISC
+npm,enhanced-resolve,5.27.2,https://registry.npmjs.org/enhanced-resolve/5.27.2,MIT
+npm,es-abstract,1.24.2,https://registry.npmjs.org/es-abstract/1.24.2,MIT
+npm,es-abstract-get,1.0.0,https://registry.npmjs.org/es-abstract-get/1.0.0,MIT
+npm,es-define-property,1.0.1,https://registry.npmjs.org/es-define-property/1.0.1,MIT
+npm,es-errors,1.3.0,https://registry.npmjs.org/es-errors/1.3.0,MIT
+npm,es-object-atoms,1.1.2,https://registry.npmjs.org/es-object-atoms/1.1.2,MIT
+npm,es-set-tostringtag,2.1.0,https://registry.npmjs.org/es-set-tostringtag/2.1.0,MIT
+npm,es-to-primitive,1.3.4,https://registry.npmjs.org/es-to-primitive/1.3.4,MIT
+npm,escalade,3.2.0,https://registry.npmjs.org/escalade/3.2.0,MIT
+npm,estree-walker,2.0.2,https://registry.npmjs.org/estree-walker/2.0.2,MIT
+npm,esutils,2.0.3,https://registry.npmjs.org/esutils/2.0.3,BSD-2-Clause
+npm,eta,4.6.1,https://registry.npmjs.org/eta/4.6.1,MIT
+npm,fast-deep-equal,3.1.3,https://registry.npmjs.org/fast-deep-equal/3.1.3,MIT
+npm,fast-json-stable-stringify,2.1.0,https://registry.npmjs.org/fast-json-stable-stringify/2.1.0,MIT
+npm,fast-uri,3.1.9,https://registry.npmjs.org/fast-uri/3.1.9,BSD-3-Clause
+npm,fdir,6.5.0,https://registry.npmjs.org/fdir/6.5.0,MIT
+npm,fflate,0.8.4,https://registry.npmjs.org/fflate/0.8.4,MIT
+npm,filelist,1.0.6,https://registry.npmjs.org/filelist/1.0.6,Apache-2.0
+npm,for-each,0.3.5,https://registry.npmjs.org/for-each/0.3.5,MIT
+npm,fs-extra,9.1.0,https://registry.npmjs.org/fs-extra/9.1.0,MIT
+npm,fsevents,2.3.3,https://registry.npmjs.org/fsevents/2.3.3,MIT
+npm,function-bind,1.1.2,https://registry.npmjs.org/function-bind/1.1.2,MIT
+npm,function.prototype.name,1.2.0,https://registry.npmjs.org/function.prototype.name/1.2.0,MIT
+npm,functions-have-names,1.2.3,https://registry.npmjs.org/functions-have-names/1.2.3,MIT
+npm,generator-function,2.0.1,https://registry.npmjs.org/generator-function/2.0.1,MIT
+npm,gensync,1.0.0-beta.2,https://registry.npmjs.org/gensync/1.0.0-beta.2,MIT
+npm,get-intrinsic,1.3.0,https://registry.npmjs.org/get-intrinsic/1.3.0,MIT
+npm,get-own-enumerable-property-symbols,3.0.2,https://registry.npmjs.org/get-own-enumerable-property-symbols/3.0.2,ISC
+npm,get-proto,1.0.1,https://registry.npmjs.org/get-proto/1.0.1,MIT
+npm,get-symbol-description,1.1.0,https://registry.npmjs.org/get-symbol-description/1.1.0,MIT
+npm,gl-matrix,3.4.4,https://registry.npmjs.org/gl-matrix/3.4.4,MIT
+npm,glob,15.0.3,https://registry.npmjs.org/glob/15.0.3,BlueOak-1.0.0
+npm,globalthis,1.0.4,https://registry.npmjs.org/globalthis/1.0.4,MIT
+npm,gopd,1.2.0,https://registry.npmjs.org/gopd/1.2.0,MIT
+npm,graceful-fs,4.2.12,https://registry.npmjs.org/graceful-fs/4.2.12,BlueOak-1.0.0
+npm,has-bigints,1.1.0,https://registry.npmjs.org/has-bigints/1.1.0,MIT
+npm,has-property-descriptors,1.0.2,https://registry.npmjs.org/has-property-descriptors/1.0.2,MIT
+npm,has-proto,1.2.0,https://registry.npmjs.org/has-proto/1.2.0,MIT
+npm,has-symbols,1.1.0,https://registry.npmjs.org/has-symbols/1.1.0,MIT
+npm,has-tostringtag,1.0.2,https://registry.npmjs.org/has-tostringtag/1.0.2,MIT
+npm,hasown,2.0.4,https://registry.npmjs.org/hasown/2.0.4,MIT
+npm,idb,7.1.1,https://registry.npmjs.org/idb/7.1.1,ISC
+npm,internal-slot,1.1.0,https://registry.npmjs.org/internal-slot/1.1.0,MIT
+npm,is-array-buffer,3.0.5,https://registry.npmjs.org/is-array-buffer/3.0.5,MIT
+npm,is-async-function,2.1.1,https://registry.npmjs.org/is-async-function/2.1.1,MIT
+npm,is-bigint,1.1.0,https://registry.npmjs.org/is-bigint/1.1.0,MIT
+npm,is-boolean-object,1.2.2,https://registry.npmjs.org/is-boolean-object/1.2.2,MIT
+npm,is-callable,1.2.7,https://registry.npmjs.org/is-callable/1.2.7,MIT
+npm,is-core-module,2.18.0,https://registry.npmjs.org/is-core-module/2.18.0,MIT
+npm,is-data-view,1.0.2,https://registry.npmjs.org/is-data-view/1.0.2,MIT
+npm,is-date-object,1.1.0,https://registry.npmjs.org/is-date-object/1.1.0,MIT
+npm,is-document.all,1.0.0,https://registry.npmjs.org/is-document.all/1.0.0,MIT
+npm,is-finalizationregistry,1.1.1,https://registry.npmjs.org/is-finalizationregistry/1.1.1,MIT
+npm,is-generator-function,1.1.2,https://registry.npmjs.org/is-generator-function/1.1.2,MIT
+npm,is-map,2.0.3,https://registry.npmjs.org/is-map/2.0.3,MIT
+npm,is-module,1.0.0,https://registry.npmjs.org/is-module/1.0.0,MIT
+npm,is-negative-zero,2.0.3,https://registry.npmjs.org/is-negative-zero/2.0.3,MIT
+npm,is-number-object,1.1.1,https://registry.npmjs.org/is-number-object/1.1.1,MIT
+npm,is-obj,1.0.1,https://registry.npmjs.org/is-obj/1.0.1,MIT
+npm,is-regex,1.2.1,https://registry.npmjs.org/is-regex/1.2.1,MIT
+npm,is-regexp,1.0.0,https://registry.npmjs.org/is-regexp/1.0.0,MIT
+npm,is-set,2.0.3,https://registry.npmjs.org/is-set/2.0.3,MIT
+npm,is-shared-array-buffer,1.0.4,https://registry.npmjs.org/is-shared-array-buffer/1.0.4,MIT
+npm,is-stream,2.0.1,https://registry.npmjs.org/is-stream/2.0.1,MIT
+npm,is-string,1.1.1,https://registry.npmjs.org/is-string/1.1.1,MIT
+npm,is-symbol,1.1.1,https://registry.npmjs.org/is-symbol/1.1.1,MIT
+npm,is-typed-array,1.1.15,https://registry.npmjs.org/is-typed-array/1.1.15,MIT
+npm,is-weakmap,2.0.2,https://registry.npmjs.org/is-weakmap/2.0.2,MIT
+npm,is-weakref,1.1.1,https://registry.npmjs.org/is-weakref/1.1.1,MIT
+npm,is-weakset,2.0.4,https://registry.npmjs.org/is-weakset/2.0.4,MIT
+npm,isarray,2.0.5,https://registry.npmjs.org/isarray/2.0.5,MIT
+npm,jake,10.9.4,https://registry.npmjs.org/jake/10.9.4,Apache-2.0
+npm,jiti,2.7.0,https://registry.npmjs.org/jiti/2.7.0,MIT
+npm,js-tokens,4.0.0,https://registry.npmjs.org/js-tokens/4.0.0,MIT
+npm,jsesc,3.1.0,https://registry.npmjs.org/jsesc/3.1.0,MIT
+npm,json-schema-traverse,1.0.0,https://registry.npmjs.org/json-schema-traverse/1.0.0,MIT
+npm,json-stringify-pretty-compact,4.0.0,https://registry.npmjs.org/json-stringify-pretty-compact/4.0.0,MIT
+npm,json5,2.2.3,https://registry.npmjs.org/json5/2.2.3,MIT
+npm,jsonfile,6.2.1,https://registry.npmjs.org/jsonfile/6.2.1,MIT
+npm,jsonpointer,5.0.1,https://registry.npmjs.org/jsonpointer/5.0.1,MIT
+npm,kdbush,4.1.0,https://registry.npmjs.org/kdbush/4.1.0,ISC
+npm,leven,3.1.0,https://registry.npmjs.org/leven/3.1.0,MIT
+npm,lightningcss,1.33.0,https://registry.npmjs.org/lightningcss/1.33.0,MPL-2.0
+npm,lightningcss-android-arm64,1.33.0,https://registry.npmjs.org/lightningcss-android-arm64/1.33.0,MPL-2.0
+npm,lightningcss-darwin-arm64,1.33.0,https://registry.npmjs.org/lightningcss-darwin-arm64/1.33.0,MPL-2.0
+npm,lightningcss-darwin-x64,1.33.0,https://registry.npmjs.org/lightningcss-darwin-x64/1.33.0,MPL-2.0
+npm,lightningcss-freebsd-x64,1.33.0,https://registry.npmjs.org/lightningcss-freebsd-x64/1.33.0,MPL-2.0
+npm,lightningcss-linux-arm-gnueabihf,1.33.0,https://registry.npmjs.org/lightningcss-linux-arm-gnueabihf/1.33.0,MPL-2.0
+npm,lightningcss-linux-arm64-gnu,1.33.0,https://registry.npmjs.org/lightningcss-linux-arm64-gnu/1.33.0,MPL-2.0
+npm,lightningcss-linux-arm64-musl,1.33.0,https://registry.npmjs.org/lightningcss-linux-arm64-musl/1.33.0,MPL-2.0
+npm,lightningcss-linux-x64-gnu,1.33.0,https://registry.npmjs.org/lightningcss-linux-x64-gnu/1.33.0,MPL-2.0
+npm,lightningcss-linux-x64-musl,1.33.0,https://registry.npmjs.org/lightningcss-linux-x64-musl/1.33.0,MPL-2.0
+npm,lightningcss-win32-arm64-msvc,1.33.0,https://registry.npmjs.org/lightningcss-win32-arm64-msvc/1.33.0,MPL-2.0
+npm,lightningcss-win32-x64-msvc,1.33.0,https://registry.npmjs.org/lightningcss-win32-x64-msvc/1.33.0,MPL-2.0
+npm,lodash.debounce,4.0.8,https://registry.npmjs.org/lodash.debounce/4.0.8,MIT
+npm,loose-envify,1.4.0,https://registry.npmjs.org/loose-envify/1.4.0,MIT
+npm,lru-cache,5.1.1,https://registry.npmjs.org/lru-cache/5.1.1,ISC
+npm,magic-string,0.30.21,https://registry.npmjs.org/magic-string/0.30.21,MIT
+npm,magic-string,0.30.21,https://registry.npmjs.org/magic-string/0.30.21,MIT
+npm,magic-string,1.4.5,https://registry.npmjs.org/magic-string/1.4.5,MIT
+npm,maplibre-gl,6.22.0,https://registry.npmjs.org/maplibre-gl/6.22.0,BSD-3-Clause
+npm,math-intrinsics,1.1.0,https://registry.npmjs.org/math-intrinsics/1.1.0,MIT
+npm,minimatch,11.0.12,https://registry.npmjs.org/minimatch/11.0.12,BlueOak-1.0.0
+npm,minimatch,5.1.9,https://registry.npmjs.org/minimatch/5.1.9,ISC
+npm,minimist,1.2.8,https://registry.npmjs.org/minimist/1.2.8,MIT
+npm,ms,2.1.3,https://registry.npmjs.org/ms/2.1.3,MIT
+npm,murmurhash-js,1.0.0,https://registry.npmjs.org/murmurhash-js/1.0.0,MIT
+npm,nanoid,3.3.20,https://registry.npmjs.org/nanoid/3.3.20,MIT
+npm,napi-windows-process-start-time,0.1.0,https://registry.npmjs.org/napi-windows-process-start-time/0.1.0,MIT
+npm,node-releases,2.0.69,https://registry.npmjs.org/node-releases/2.0.69,MIT
+npm,object-inspect,1.14.0,https://registry.npmjs.org/object-inspect/1.14.0,MIT
+npm,object-keys,1.1.1,https://registry.npmjs.org/object-keys/1.1.1,MIT
+npm,object.assign,4.1.7,https://registry.npmjs.org/object.assign/4.1.7,MIT
+npm,own-keys,1.0.2,https://registry.npmjs.org/own-keys/1.0.2,MIT
+npm,path-parse,1.0.7,https://registry.npmjs.org/path-parse/1.0.7,MIT
+npm,path-scurry,4.1.1,https://registry.npmjs.org/path-scurry/4.1.1,BlueOak-1.0.0
+npm,pbf,5.2.1,https://registry.npmjs.org/pbf/5.2.1,BSD-3-Clause
+npm,picocolors,1.1.1,https://registry.npmjs.org/picocolors/1.1.1,ISC
+npm,picomatch,4.0.7,https://registry.npmjs.org/picomatch/4.0.7,MIT
+npm,pmtiles,4.5.0,https://registry.npmjs.org/pmtiles/4.5.0,BSD-3-Clause
+npm,possible-typed-array-names,1.1.0,https://registry.npmjs.org/possible-typed-array-names/1.1.0,MIT
+npm,postcss,8.5.34,https://registry.npmjs.org/postcss/8.5.34,MIT
+npm,potpack,2.1.0,https://registry.npmjs.org/potpack/2.1.0,ISC
+npm,pretty-bytes,5.6.0,https://registry.npmjs.org/pretty-bytes/5.6.0,MIT
+npm,pretty-bytes,6.1.1,https://registry.npmjs.org/pretty-bytes/6.1.1,MIT
+npm,protocol-buffers-schema,3.6.1,https://registry.npmjs.org/protocol-buffers-schema/3.6.1,MIT
+npm,qr,0.7.2,https://registry.npmjs.org/qr/0.7.2,(MIT OR Apache-2.0)
+npm,quickselect,3.0.0,https://registry.npmjs.org/quickselect/3.0.0,ISC
+npm,react,18.3.1,https://registry.npmjs.org/react/18.3.1,MIT
+npm,react-dom,18.3.1,https://registry.npmjs.org/react-dom/18.3.1,MIT
+npm,reflect.getprototypeof,1.0.10,https://registry.npmjs.org/reflect.getprototypeof/1.0.10,MIT
+npm,regenerate,1.5.0,https://registry.npmjs.org/regenerate/1.5.0,MIT
+npm,regenerate-unicode-properties,10.3.0,https://registry.npmjs.org/regenerate-unicode-properties/10.3.0,MIT
+npm,regexp.prototype.flags,1.5.4,https://registry.npmjs.org/regexp.prototype.flags/1.5.4,MIT
+npm,regexpu-core,6.5.5,https://registry.npmjs.org/regexpu-core/6.5.5,MIT
+npm,regjsgen,0.8.0,https://registry.npmjs.org/regjsgen/0.8.0,MIT
+npm,regjsparser,1.0.1,https://registry.npmjs.org/regjsparser/1.0.1,BSD-2-Clause
+npm,require-from-string,2.0.2,https://registry.npmjs.org/require-from-string/2.0.2,MIT
+npm,resolve,1.22.14,https://registry.npmjs.org/resolve/1.22.14,MIT
+npm,rolldown,1.4.0,https://registry.npmjs.org/rolldown/1.4.0,MIT
+npm,rollup,4.70.2,https://registry.npmjs.org/rollup/4.70.2,MIT
+npm,safe-array-concat,1.1.4,https://registry.npmjs.org/safe-array-concat/1.1.4,MIT
+npm,safe-push-apply,1.0.0,https://registry.npmjs.org/safe-push-apply/1.0.0,MIT
+npm,safe-regex-test,1.1.0,https://registry.npmjs.org/safe-regex-test/1.1.0,MIT
+npm,scheduler,0.23.2,https://registry.npmjs.org/scheduler/0.23.2,MIT
+npm,semver,6.3.2,https://registry.npmjs.org/semver/6.3.2,ISC
+npm,serialize-javascript,7.1.5,https://registry.npmjs.org/serialize-javascript/7.1.5,BSD-3-Clause
+npm,set-function-length,1.2.2,https://registry.npmjs.org/set-function-length/1.2.2,MIT
+npm,set-function-name,2.0.2,https://registry.npmjs.org/set-function-name/2.0.2,MIT
+npm,set-proto,1.0.0,https://registry.npmjs.org/set-proto/1.0.0,MIT
+npm,side-channel,1.1.1,https://registry.npmjs.org/side-channel/1.1.1,MIT
+npm,side-channel-list,1.0.1,https://registry.npmjs.org/side-channel-list/1.0.1,MIT
+npm,side-channel-map,1.0.1,https://registry.npmjs.org/side-channel-map/1.0.1,MIT
+npm,side-channel-weakmap,1.0.2,https://registry.npmjs.org/side-channel-weakmap/1.0.2,MIT
+npm,smob,1.6.2,https://registry.npmjs.org/smob/1.6.2,MIT
+npm,source-map,0.6.1,https://registry.npmjs.org/source-map/0.6.1,BSD-3-Clause
+npm,source-map,0.8.0,https://registry.npmjs.org/source-map/0.8.0,BSD-3-Clause
+npm,source-map-js,1.3.0,https://registry.npmjs.org/source-map-js/1.3.0,BSD-3-Clause
+npm,source-map-support,0.5.21,https://registry.npmjs.org/source-map-support/0.5.21,MIT
+npm,stop-iteration-iterator,1.1.0,https://registry.npmjs.org/stop-iteration-iterator/1.1.0,MIT
+npm,string.prototype.matchall,4.1.0,https://registry.npmjs.org/string.prototype.matchall/4.1.0,MIT
+npm,string.prototype.trim,1.2.11,https://registry.npmjs.org/string.prototype.trim/1.2.11,MIT
+npm,string.prototype.trimend,1.0.10,https://registry.npmjs.org/string.prototype.trimend/1.0.10,MIT
+npm,string.prototype.trimstart,1.0.8,https://registry.npmjs.org/string.prototype.trimstart/1.0.8,MIT
+npm,stringify-object,3.3.0,https://registry.npmjs.org/stringify-object/3.3.0,BSD-2-Clause
+npm,strip-comments,2.0.1,https://registry.npmjs.org/strip-comments/2.0.1,MIT
+npm,supports-preserve-symlinks-flag,1.0.0,https://registry.npmjs.org/supports-preserve-symlinks-flag/1.0.0,MIT
+npm,tailwindcss,4.3.5,https://registry.npmjs.org/tailwindcss/4.3.5,MIT
+npm,tapable,2.3.6,https://registry.npmjs.org/tapable/2.3.6,MIT
+npm,temp-dir,2.0.0,https://registry.npmjs.org/temp-dir/2.0.0,MIT
+npm,tempy,0.6.0,https://registry.npmjs.org/tempy/0.6.0,MIT
+npm,terser,5.51.4,https://registry.npmjs.org/terser/5.51.4,BSD-2-Clause
+npm,tinyglobby,0.2.17,https://registry.npmjs.org/tinyglobby/0.2.17,MIT
+npm,tinyqueue,3.0.0,https://registry.npmjs.org/tinyqueue/3.0.0,ISC
+npm,tslib,2.9.1,https://registry.npmjs.org/tslib/2.9.1,0BSD
+npm,type-fest,0.16.0,https://registry.npmjs.org/type-fest/0.16.0,(MIT OR CC0-1.0)
+npm,typed-array-buffer,1.0.3,https://registry.npmjs.org/typed-array-buffer/1.0.3,MIT
+npm,typed-array-byte-length,1.0.3,https://registry.npmjs.org/typed-array-byte-length/1.0.3,MIT
+npm,typed-array-byte-offset,1.0.5,https://registry.npmjs.org/typed-array-byte-offset/1.0.5,MIT
+npm,typed-array-length,1.0.8,https://registry.npmjs.org/typed-array-length/1.0.8,MIT
+npm,typescript,5.9.3,https://registry.npmjs.org/typescript/5.9.3,Apache-2.0
+npm,unbox-primitive,1.1.0,https://registry.npmjs.org/unbox-primitive/1.1.0,MIT
+npm,unicode-canonical-property-names-ecmascript,2.0.1,https://registry.npmjs.org/unicode-canonical-property-names-ecmascript/2.0.1,MIT
+npm,unicode-match-property-ecmascript,2.0.0,https://registry.npmjs.org/unicode-match-property-ecmascript/2.0.0,MIT
+npm,unicode-match-property-value-ecmascript,2.2.1,https://registry.npmjs.org/unicode-match-property-value-ecmascript/2.2.1,MIT
+npm,unicode-property-aliases-ecmascript,2.2.0,https://registry.npmjs.org/unicode-property-aliases-ecmascript/2.2.0,MIT
+npm,unique-string,2.0.0,https://registry.npmjs.org/unique-string/2.0.0,MIT
+npm,universalify,2.0.1,https://registry.npmjs.org/universalify/2.0.1,MIT
+npm,upath,1.2.0,https://registry.npmjs.org/upath/1.2.0,MIT
+npm,update-browserslist-db,1.4.0,https://registry.npmjs.org/update-browserslist-db/1.4.0,MIT
+npm,vite,8.4.2,https://registry.npmjs.org/vite/8.4.2,MIT
+npm,vite-plugin-pwa,2.0.0,https://registry.npmjs.org/vite-plugin-pwa/2.0.0,MIT
+npm,which-boxed-primitive,1.1.1,https://registry.npmjs.org/which-boxed-primitive/1.1.1,MIT
+npm,which-builtin-type,1.2.1,https://registry.npmjs.org/which-builtin-type/1.2.1,MIT
+npm,which-collection,1.0.2,https://registry.npmjs.org/which-collection/1.0.2,MIT
+npm,which-typed-array,1.1.24,https://registry.npmjs.org/which-typed-array/1.1.24,MIT
+npm,workbox-background-sync,7.4.1,https://registry.npmjs.org/workbox-background-sync/7.4.1,MIT
+npm,workbox-broadcast-update,7.4.1,https://registry.npmjs.org/workbox-broadcast-update/7.4.1,MIT
+npm,workbox-build,7.4.1,https://registry.npmjs.org/workbox-build/7.4.1,MIT
+npm,workbox-cacheable-response,7.4.1,https://registry.npmjs.org/workbox-cacheable-response/7.4.1,MIT
+npm,workbox-core,7.4.1,https://registry.npmjs.org/workbox-core/7.4.1,MIT
+npm,workbox-expiration,7.4.1,https://registry.npmjs.org/workbox-expiration/7.4.1,MIT
+npm,workbox-google-analytics,7.4.1,https://registry.npmjs.org/workbox-google-analytics/7.4.1,MIT
+npm,workbox-navigation-preload,7.4.1,https://registry.npmjs.org/workbox-navigation-preload/7.4.1,MIT
+npm,workbox-precaching,7.4.1,https://registry.npmjs.org/workbox-precaching/7.4.1,MIT
+npm,workbox-range-requests,7.4.1,https://registry.npmjs.org/workbox-range-requests/7.4.1,MIT
+npm,workbox-recipes,7.4.1,https://registry.npmjs.org/workbox-recipes/7.4.1,MIT
+npm,workbox-routing,7.4.1,https://registry.npmjs.org/workbox-routing/7.4.1,MIT
+npm,workbox-strategies,7.4.1,https://registry.npmjs.org/workbox-strategies/7.4.1,MIT
+npm,workbox-streams,7.4.1,https://registry.npmjs.org/workbox-streams/7.4.1,MIT
+npm,workbox-sw,7.4.1,https://registry.npmjs.org/workbox-sw/7.4.1,MIT
+npm,workbox-window,7.4.1,https://registry.npmjs.org/workbox-window/7.4.1,MIT
+npm,yallist,3.1.1,https://registry.npmjs.org/yallist/3.1.1,ISC
+npm,zustand,5.1.0,https://registry.npmjs.org/zustand/5.1.0,MIT

@@ -147,6 +147,17 @@ pub fn parse_cap_feed(xml: &str) -> AppResult<Vec<CapFeedEntry>> {
                     apply_link_attributes(entry, &mut current_link_priority, &e)?;
                 }
             }
+            Ok(Event::GeneralRef(e)) => {
+                if depth == 0 {
+                    return Err(AppError::Upstream("reference outside CAP root".into()));
+                }
+                if current_entry.is_some() && entry_depth == 1 && active_field.is_some() {
+                    let name = e
+                        .decode()
+                        .map_err(|err| AppError::Upstream(err.to_string()))?;
+                    text_buf.push_str(&html_escape::decode_html_entities(&format!("&{name};")));
+                }
+            }
             Ok(Event::Text(e)) => {
                 if depth == 0 {
                     let text = decode_text(&e)?;
@@ -276,6 +287,17 @@ pub fn parse_cap_alert(xml: &str) -> AppResult<CapAlertDetail> {
                     seen_alert = true;
                 }
             }
+            Ok(Event::GeneralRef(e)) => {
+                if stack.is_empty() {
+                    return Err(AppError::Upstream("reference outside CAP root".into()));
+                }
+                if is_alert_text_path(&stack) {
+                    let name = e
+                        .decode()
+                        .map_err(|err| AppError::Upstream(err.to_string()))?;
+                    text_buf.push_str(&html_escape::decode_html_entities(&format!("&{name};")));
+                }
+            }
             Ok(Event::Text(e)) => {
                 if stack.is_empty() {
                     let text = decode_text(&e)?;
@@ -347,16 +369,9 @@ fn local_name(raw: &[u8]) -> &[u8] {
 }
 
 fn decode_text(text: &BytesText<'_>) -> AppResult<String> {
-    match text.unescape() {
-        Ok(decoded) => Ok(decoded.into_owned()),
-        // Fall back to HTML entity decoding if upstream includes named HTML entities like &deg;.
-        Err(_) => {
-            let raw = std::str::from_utf8(text.as_ref()).map_err(|err| {
-                AppError::Upstream(format!("invalid UTF-8 in CAP XML text: {err}"))
-            })?;
-            Ok(html_escape::decode_html_entities(raw).into_owned())
-        }
-    }
+    text.decode()
+        .map(|s| s.into_owned())
+        .map_err(|err| AppError::Upstream(err.to_string()))
 }
 
 fn decode_cdata(cdata: &BytesCData<'_>) -> AppResult<String> {
@@ -366,7 +381,7 @@ fn decode_cdata(cdata: &BytesCData<'_>) -> AppResult<String> {
 }
 
 fn decode_attr_value(attr: &Attribute<'_>) -> AppResult<String> {
-    match attr.unescape_value() {
+    match attr.normalized_value(quick_xml::XmlVersion::Implicit1_0) {
         Ok(decoded) => Ok(decoded.into_owned()),
         Err(_) => {
             let raw = std::str::from_utf8(attr.value.as_ref()).map_err(|err| {

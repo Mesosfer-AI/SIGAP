@@ -4,6 +4,7 @@ import type { MapTheme } from "../map/basemapStyle";
 import { VolcanoSelector, type VolcanoSelectorProps } from "./VolcanoSelector";
 import { formatBytes } from "../utils/format";
 import { DisasterAlertBanner } from "./DisasterAlertBanner";
+import { HazardCredit } from "./HazardCredit";
 import {
   AshPlumeIcon,
   CheckCircleIcon,
@@ -18,6 +19,7 @@ import {
 } from "./Icons";
 
 export interface LandingPageProps extends VolcanoSelectorProps {
+  updatedAt: string | null;
   theme: MapTheme;
   onToggleTheme: () => void;
   isOffline: boolean;
@@ -28,6 +30,7 @@ export interface LandingPageProps extends VolcanoSelectorProps {
 }
 
 export function LandingPage({
+  updatedAt,
   theme,
   onToggleTheme,
   isOffline,
@@ -119,6 +122,7 @@ export function LandingPage({
             </button>
           </div>
         </div>
+        <HazardCredit updatedAt={updatedAt} catalog={!!selectedVolcano} />
       </header>
 
       {!selectedVolcano && disasterAlerts.activeAlert && (
