@@ -58,6 +58,33 @@ impl fmt::Debug for PgStore {
 // timestamptz casts and read ISO timestamps via PostgreSQL JSON. Keep
 // comparisons, indexes, and sorting on the original timestamptz columns.
 impl PgStore {
+    pub async fn login_wait_secs(&self, app_id: &str) -> AppResult<u64> {
+        match &self.backend {
+            StoreBackend::Postgres(pool) => {
+                let seconds = sqlx::query_scalar::<_, i64>(
+                    "SELECT ceil(extract(epoch FROM (next_login - now())))::bigint
+                     FROM magma_login_window WHERE app_id = $1 AND next_login > now()",
+                )
+                .bind(app_id)
+                .fetch_optional(pool)
+                .await
+                .map_err(|e| storage_err("read MAGMA login window", e))?;
+                Ok(seconds.unwrap_or_default().max(0) as u64)
+            }
+            StoreBackend::Memory(mem) => {
+                let db = mem.read().await;
+                let now = Timestamp::now();
+                Ok(db
+                    .login_windows
+                    .get(app_id)
+                    .filter(|t| **t > now)
+                    .map_or(0, |t| {
+                        (t.duration_since(now).as_nanos() as u64).div_ceil(1_000_000_000)
+                    }))
+            }
+        }
+    }
+
     // Reserve before sending, including requests that time out. Do not tie
     // this window to the token, which can be invalidated independently.
     pub async fn reserve_login(&self, app_id: &str) -> AppResult<bool> {

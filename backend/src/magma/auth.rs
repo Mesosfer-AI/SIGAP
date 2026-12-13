@@ -156,20 +156,16 @@ impl TokenManager {
             return TokenStatus::MissingCredentials;
         };
 
-        let now = Timestamp::now();
-
-        if let Some(until) = self.active_backoff_until(app_id, now).await
-            && let Some(retry_after_secs) = retry_after_secs_from(until, now)
-        {
-            return TokenStatus::Backoff { retry_after_secs };
-        }
-
         if let Some(token) = self.lookup_valid_token(app_id).await {
             return TokenStatus::Valid {
                 expires_at: token.expired_at,
             };
         }
 
+        let retry_after_secs = self.login_wait_secs(app_id).await;
+        if retry_after_secs > 0 {
+            return TokenStatus::Backoff { retry_after_secs };
+        }
         TokenStatus::Uninitialized
     }
 
@@ -310,11 +306,26 @@ impl TokenManager {
         latest
     }
 
-    async fn ensure_not_in_backoff(&self, app_id: &str) -> AppResult<()> {
+    async fn login_wait_secs(&self, app_id: &str) -> u64 {
         let now = Timestamp::now();
-        if let Some(until) = self.active_backoff_until(app_id, now).await
-            && let Some(retry_after_secs) = retry_after_secs_from(until, now)
-        {
+        let backoff = self
+            .active_backoff_until(app_id, now)
+            .await
+            .and_then(|until| retry_after_secs_from(until, now))
+            .unwrap_or_default();
+        // reserve_login remains the authoritative atomic check before sending.
+        match self.pg.login_wait_secs(app_id).await {
+            Ok(window) => window.max(backoff),
+            Err(err) => {
+                tracing::warn!(error = %err, "failed to read MAGMA login window");
+                backoff
+            }
+        }
+    }
+
+    async fn ensure_not_in_backoff(&self, app_id: &str) -> AppResult<()> {
+        let retry_after_secs = self.login_wait_secs(app_id).await;
+        if retry_after_secs > 0 {
             return Err(AppError::RateLimited {
                 message: "MAGMA login is in rate-limit backoff; skipping login call".to_owned(),
                 retry_after_secs,
@@ -330,7 +341,7 @@ impl TokenManager {
         if !self.pg.reserve_login(app_id).await? {
             return Err(AppError::RateLimited {
                 message: "MAGMA login already attempted within the last hour".to_owned(),
-                retry_after_secs: DEFAULT_RETRY_AFTER_SECS,
+                retry_after_secs: self.pg.login_wait_secs(app_id).await?.max(1),
             });
         }
         tracing::info!("requesting MAGMA stakeholder token");
@@ -403,7 +414,7 @@ impl TokenManager {
                 Err(AppError::RateLimited {
                     message: "MAGMA login rate limit reached; reuse existing token or wait"
                         .to_owned(),
-                    retry_after_secs,
+                    retry_after_secs: self.login_wait_secs(app_id).await.max(retry_after_secs),
                 })
             }
             StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN => {
@@ -414,12 +425,14 @@ impl TokenManager {
 
                 tracing::warn!(
                     status = status.as_u16(),
+                    response_format = login_response_format(response.headers()),
+                    challenge = response.headers().get("cf-mitigated").is_some_and(|v| v == "challenge"),
                     backoff_until = %backoff_until,
-                    "MAGMA login rejected credentials; invalidated cached token and stored backoff"
+                    "MAGMA login denied; invalidated cached token and stored backoff"
                 );
 
                 Err(AppError::Unauthorized(format!(
-                    "MAGMA login rejected credentials with HTTP {}",
+                    "MAGMA login denied with HTTP {}",
                     status.as_u16()
                 )))
             }
@@ -567,6 +580,23 @@ pub fn parse_magma_expired_at(raw: &str) -> AppResult<Timestamp> {
     )))
 }
 
+// Never log raw headers, URLs or response bodies from the login endpoint.
+fn login_response_format(headers: &HeaderMap) -> &'static str {
+    let mime = headers
+        .get(http::header::CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.split(';').next())
+        .unwrap_or_default()
+        .trim();
+    if mime.eq_ignore_ascii_case("application/json") {
+        "json"
+    } else if mime.eq_ignore_ascii_case("text/html") {
+        "html"
+    } else {
+        "other"
+    }
+}
+
 fn placeholder_token(app_id: &str, backoff_until: Option<Timestamp>) -> StoredToken {
     StoredToken {
         app_id: app_id.to_owned(),
@@ -620,6 +650,37 @@ mod tests {
     use serde_json::json;
 
     use super::*;
+
+    #[test]
+    fn login_diagnostics_only_return_known_formats() {
+        let mut headers = HeaderMap::new();
+        for (value, expected) in [
+            ("text/html; charset=UTF-8", "html"),
+            ("application/json", "json"),
+            ("unexpected-sensitive-value", "other"),
+        ] {
+            headers.insert(http::header::CONTENT_TYPE, HeaderValue::from_static(value));
+            assert_eq!(login_response_format(&headers), expected);
+        }
+    }
+
+    #[tokio::test]
+    async fn health_uses_hourly_window_even_without_cached_token_or_backoff() {
+        let pg = Arc::new(PgStore::new_in_memory());
+        assert!(pg.reserve_login("sigap-test-app").await.unwrap());
+        let manager = TokenManager::new(
+            live_config("http://127.0.0.1"),
+            test_http_client(),
+            pg,
+            Arc::new(RedisCache::new_in_memory()),
+        );
+        assert!(matches!(
+            manager.status().await,
+            TokenStatus::Backoff {
+                retry_after_secs: 3590..=3600
+            }
+        ));
+    }
 
     fn test_http_client() -> reqwest::Client {
         reqwest::Client::builder()
@@ -957,8 +1018,8 @@ mod tests {
         match first {
             AppError::RateLimited {
                 retry_after_secs, ..
-            } => assert_eq!(retry_after_secs, 120),
-            other => panic!("expected RateLimited(120), got {other:?}"),
+            } => assert!((3590..=3600).contains(&retry_after_secs)),
+            other => panic!("expected hourly limit, got {other:?}"),
         }
         assert_eq!(hits.load(Ordering::SeqCst), 1);
         assert!(
@@ -1112,8 +1173,8 @@ mod tests {
         match err {
             AppError::RateLimited {
                 retry_after_secs, ..
-            } => assert_eq!(retry_after_secs, 900),
-            other => panic!("expected RateLimited(900), got {other:?}"),
+            } => assert!((3590..=3600).contains(&retry_after_secs)),
+            other => panic!("expected hourly limit, got {other:?}"),
         }
         assert_eq!(hits.load(Ordering::SeqCst), 1);
 
