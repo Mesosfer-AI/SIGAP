@@ -398,3 +398,101 @@ export function VolunteerBarrierIcon({ className = "", size = 20 }: IconProps) {
     </svg>
   );
 }
+
+export function FullscreenIcon({ className = "", size = 20 }: IconProps) {
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="square"
+      strokeLinejoin="miter"
+      aria-hidden="true"
+      className={className}
+    >
+      <path d="M4 9V4H9M15 4H20V9M20 15V20H15M9 20H4V15" />
+    </svg>
+  );
+}
+
+export function ExitFullscreenIcon({ className = "", size = 20 }: IconProps) {
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="square"
+      strokeLinejoin="miter"
+      aria-hidden="true"
+      className={className}
+    >
+      <path d="M9 4V9H4M15 4V9H20M20 15H15V20M4 15H9V20" />
+    </svg>
+  );
+}
+
+export function MapPanelIcon({ className = "", size = 20 }: IconProps) {
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="square"
+      strokeLinejoin="miter"
+      aria-hidden="true"
+      className={className}
+    >
+      <path d="M3 6L9 4L15 6L21 4V18L15 20L9 18L3 20V6Z" />
+      <path d="M9 4V18M15 6V20" />
+    </svg>
+  );
+}
+
+export function MenuIcon({ className = "", size = 20 }: IconProps) {
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="square"
+      strokeLinejoin="miter"
+      aria-hidden="true"
+      className={className}
+    >
+      <path d="M4 7H20M4 12H20M4 17H20" />
+    </svg>
+  );
+}
+
+export function InfoCircleIcon({ className = "", size = 20 }: IconProps) {
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="square"
+      strokeLinejoin="miter"
+      aria-hidden="true"
+      className={className}
+    >
+      <rect x="3" y="3" width="18" height="18" rx="2" />
+      <path d="M12 11V17" />
+      <rect x="11" y="6.5" width="2" height="2" fill="currentColor" stroke="none" />
+    </svg>
+  );
+}

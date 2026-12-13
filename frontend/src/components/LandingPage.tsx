@@ -13,7 +13,6 @@ import {
   InfoFeedIcon,
   LayersIcon,
   RouteSafeIcon,
-  ThemeModeIcon,
   VolcanoIcon,
   VolunteerBarrierIcon,
 } from "./Icons";
@@ -33,8 +32,6 @@ export interface LandingPageProps extends VolcanoSelectorProps {
 export function LandingPage({
   gpsStatus,
   updatedAt,
-  theme,
-  onToggleTheme,
   isOffline,
   onEnterApp,
   pwaInstall,
@@ -55,21 +52,21 @@ export function LandingPage({
 
   return (
     <div className="min-h-screen bg-[var(--bg-canvas)] text-[var(--ink-primary)] flex flex-col">
-      <header className="sticky top-0 z-20 w-full border-b-2 border-[var(--border-strong)] bg-[var(--bg-surface)] px-4 py-3 sm:px-6 lg:px-8">
-        <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 sm:gap-4">
-          <div className="flex items-center gap-2.5">
+      <header className="w-full border-b-2 border-[var(--border-strong)] bg-[var(--bg-surface)] px-3.5 py-3 sm:px-6 lg:px-8">
+        <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-2.5 sm:gap-4">
+          <div className="flex min-w-0 items-center gap-2.5">
             <img src="/icons/sigap-rute.svg" alt="" className="h-9 w-9 shrink-0" />
-            <div className="leading-tight">
-              <p className="text-sm sm:text-base font-extrabold tracking-tight text-[var(--ink-primary)]">
+            <div className="min-w-0 leading-tight">
+              <p className="truncate text-sm sm:text-base font-extrabold tracking-tight text-[var(--ink-primary)]">
                 SIGAP-Rute
               </p>
-              <p className="text-[11px] font-medium text-[var(--ink-secondary)]">
+              <p className="hidden sm:block text-[11px] font-medium text-[var(--ink-secondary)]">
                 Navigasi Evakuasi MAGMA PVMBG
               </p>
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-3">
+          <div className="flex shrink-0 items-center">
             <span
               role="status"
               aria-live="polite"
@@ -87,45 +84,19 @@ export function LandingPage({
                 }`}
               />
               {isOffline ? (
-                <span>OFFLINE · IndexedDB</span>
+                <span>
+                  OFFLINE<span className="hidden sm:inline"> · IndexedDB</span>
+                </span>
               ) : (
                 <span className="max-w-0 overflow-hidden whitespace-nowrap opacity-0 transition-all duration-150 group-hover:ml-1.5 group-hover:max-w-[64px] group-hover:opacity-100">
                   ONLINE
                 </span>
               )}
             </span>
-
-            <button
-              type="button"
-              onClick={onToggleTheme}
-              aria-pressed={theme === "dark"}
-              aria-label={
-                theme === "dark"
-                  ? "Aktifkan tema terang Field Paper"
-                  : "Aktifkan tema gelap Ashfall Hemat Baterai"
-              }
-              title={
-                theme === "dark"
-                  ? "Tema Terang (Field Paper)"
-                  : "Tema Gelap (Ashfall Hemat Baterai)"
-              }
-              className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-[4px] border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-2.5 text-[var(--ink-primary)] transition-colors duration-150"
-            >
-              <ThemeModeIcon theme={theme} size={18} />
-            </button>
-
-            <button
-              type="button"
-              onClick={() => onEnterApp("situation")}
-              className="inline-flex min-h-[44px] items-center gap-2 rounded-[4px] border border-[var(--cta-primary)] bg-[var(--cta-primary)] px-4 py-2 text-xs sm:text-sm font-extrabold text-[var(--cta-ink)] transition-colors duration-150"
-            >
-              <RouteSafeIcon size={18} />
-              <span>Buka Peta</span>
-            </button>
           </div>
         </div>
-        <HazardCredit updatedAt={updatedAt} catalog={!!selectedVolcano} />
       </header>
+      <HazardCredit updatedAt={updatedAt} catalog={!!selectedVolcano} />
 
       {!selectedVolcano && disasterAlerts.activeAlert && (
         <DisasterAlertBanner
@@ -138,7 +109,7 @@ export function LandingPage({
         />
       )}
 
-      <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-8 sm:px-6 sm:py-12 lg:px-8 lg:py-14 space-y-12 lg:space-y-16">
+      <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-6 sm:px-6 sm:py-10 lg:px-8 lg:py-14 space-y-10 sm:space-y-12 lg:space-y-16">
         <section
           aria-labelledby="landing-hero-heading"
           className="grid gap-8 lg:grid-cols-12 lg:gap-12 lg:items-center"
@@ -231,9 +202,9 @@ export function LandingPage({
               </span>
             </div>
 
-            <VolcanoSelector {...selectorProps} />
+            <VolcanoSelector fullWidth {...selectorProps} />
 
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 min-[420px]:grid-cols-2 md:grid-cols-4 lg:grid-cols-2 gap-3">
               <div className="flex min-h-[88px] flex-col justify-between gap-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-3.5">
                 <p className="text-[11px] font-bold text-[var(--ink-secondary)]">
                   Tujuan Rute

@@ -16,8 +16,12 @@ import { useVolcanoCatalog } from "./api/volcanoCatalog";
 import { useEvacuationSites } from "./api/evacuationSites";
 import { ActiveNavigationPanel } from "./components/ActiveNavigationPanel";
 import {
+  CloseIcon,
   DownloadPackIcon,
+  FullscreenIcon,
+  InfoCircleIcon,
   InfoFeedIcon,
+  MapPanelIcon,
   RouteSafeIcon,
   VolunteerBarrierIcon,
 } from "./components/Icons";
@@ -154,8 +158,44 @@ export function App() {
   const [centerMapOnDevice, setCenterMapOnDevice] = useState(true);
   const [activeScreen, setActiveScreen] = useState<ActiveScreen>("situation");
   const isNavigating = activeScreen === "navigate";
-  const [mobileMapExpanded, setMobileMapExpanded] = useState(false);
+  const mobileScreenUsesMap = activeScreen === "situation" || activeScreen === "report";
+  const [mapViewMode, setMapViewMode] = useState<"normal" | "fullscreen" | "closed">("normal");
+  const [mobileSituationInfoOpen, setMobileSituationInfoOpen] = useState(false);
+  const isMapClosed = !isNavigating && mapViewMode === "closed";
+  const isMapFullscreen = !isNavigating && mapViewMode === "fullscreen";
   const [poskoOpen, setPoskoOpen] = useState(false);
+
+  useEffect(() => {
+    if (!isMapFullscreen) return;
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setMapViewMode("normal");
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.body.style.overflow = previousOverflow;
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, [isMapFullscreen]);
+
+  useEffect(() => {
+    if (mapViewMode !== "closed" || typeof window === "undefined" || !window.matchMedia) return;
+    const mediaQuery = window.matchMedia("(min-width: 1024px)");
+    if (mediaQuery.matches) {
+      setMapViewMode("normal");
+      return;
+    }
+    const onChange = (event: MediaQueryListEvent) => {
+      if (event.matches) {
+        setMapViewMode("normal");
+      }
+    };
+    mediaQuery.addEventListener("change", onChange);
+    return () => mediaQuery.removeEventListener("change", onChange);
+  }, [mapViewMode]);
 
   const [browserOnline, setBrowserOnline] = useState<boolean>(() =>
     typeof navigator !== "undefined" ? navigator.onLine !== false : true,
@@ -253,6 +293,9 @@ export function App() {
   const [reportPin, setReportPin] = useState<MapCoordinate | null>(null);
   const [manualLocationPicking, setManualLocationPicking] = useState(false);
   const [manualLocationPin, setManualLocationPin] = useState<MapCoordinate | null>(null);
+  const isSituationScreen = activeScreen === "situation";
+  const showMobileSituationPanel =
+    !isSituationScreen || mobileSituationInfoOpen || manualLocationPicking;
 
   const [locationCheck, setLocationCheck] = useState<LocationCheckResponse | null>(null);
   const [locationLoading, setLocationLoading] = useState(false);
@@ -736,6 +779,7 @@ export function App() {
     setPreviousBlockedRoute(null);
     setRoutingError(null);
     lastRouteRef.current = null;
+    setMapViewMode((prev) => (prev === "closed" ? "normal" : prev));
     setActiveScreen("navigate");
   }, [originInsideZone, showLanding, catalogVolcano, activeScreen, evacuationBlockedReason, routeGraphReady,
     hasKrbCoverage, poskoHydrating, selectedRegionId, userLocation]);
@@ -1168,6 +1212,7 @@ export function App() {
     setApproximateGpsPosition(null);
     setManualLocationPin(null);
     setManualLocationPicking(true);
+    setMapViewMode((prev) => (prev === "closed" ? "normal" : prev));
   };
 
   const handleCancelManualLocation = () => {
@@ -1202,6 +1247,7 @@ export function App() {
     setPreviousBlockedRoute(null);
     setRoutingError(null);
     lastRouteRef.current = null;
+    setMapViewMode((prev) => (prev === "closed" ? "normal" : prev));
     setActiveScreen("navigate");
 
     if (!routeGraphReady && isOffline) {
@@ -1517,7 +1563,13 @@ export function App() {
   }
 
   return (
-    <div className="flex h-dvh w-full max-w-full flex-col overflow-x-hidden bg-[var(--bg-canvas)] text-[var(--ink-primary)]">
+    <div
+      className={
+        isNavigating
+          ? "flex h-dvh w-full max-w-full flex-col overflow-hidden bg-[var(--bg-canvas)] text-[var(--ink-primary)]"
+          : "flex min-h-dvh w-full max-w-full flex-col overflow-x-hidden bg-[var(--bg-canvas)] text-[var(--ink-primary)]"
+      }
+    >
       {!isNavigating && (
         <TopStatusBar
           autoGps={centerMapOnDevice && !detectedCode && activeScreen === "situation" && userLocation?.source !== "manual"}
@@ -1558,15 +1610,56 @@ export function App() {
         isOffline={isOffline}
       />}
 
-      <main className="relative flex flex-1 min-h-0 flex-col lg:flex-row-reverse overflow-hidden">
+      <main
+        className={
+          isNavigating
+            ? "relative flex flex-1 min-h-0 flex-col overflow-hidden"
+            : "relative flex flex-1 flex-col lg:grid lg:grid-cols-[420px_minmax(0,1fr)] xl:grid-cols-[440px_minmax(0,1fr)] lg:grid-rows-[auto_minmax(0,1fr)]"
+        }
+      >
+        {!isNavigating && (
+          <nav
+            aria-label="Navigasi Utama"
+            className="shrink-0 grid grid-cols-4 divide-x divide-[var(--border-subtle)] border-b-2 border-[var(--border-strong)] bg-[var(--bg-elevated)] lg:col-start-1 lg:row-start-1 lg:border-r-2 lg:border-r-[var(--border-strong)]"
+          >
+            {navItems.map((item) => (
+              <button
+                key={item.label}
+                type="button"
+                onClick={() => {
+                  if (item.id !== "situation") handleCancelManualLocation();
+                  if (item.id !== "situation") setCatalogVolcanoCode(null);
+                  setActiveScreen(item.id);
+                  if (item.id === "report" && !reportPin && userLocation && originInCoverage) {
+                    setReportPin({ lat: userLocation.lat, lng: userLocation.lng });
+                  }
+                }}
+                aria-current={item.activeMatch ? "page" : undefined}
+                className={`flex min-h-[52px] flex-col sm:flex-row items-center justify-center gap-1 sm:gap-2 px-1.5 sm:px-3 py-1.5 text-[11px] sm:text-xs font-extrabold transition-colors ${
+                  item.activeMatch
+                    ? "bg-[var(--cta-primary)] text-[var(--cta-ink)]"
+                    : "text-[var(--ink-primary)] hover:bg-[var(--bg-surface)]"
+                }`}
+              >
+                {item.icon}
+                <span className="truncate max-w-full">{item.label}</span>
+              </button>
+            ))}
+          </nav>
+        )}
+
         <div
-          className={`relative flex min-w-0 transition-all duration-150 ${
+          className={
             isNavigating
-              ? "h-full flex-1"
-              : mobileMapExpanded
-                ? "h-[68dvh] shrink-0"
-                : "h-[40dvh] min-h-[210px] shrink-0"
-          } lg:h-full lg:flex-1`}
+              ? "relative flex h-full min-w-0 flex-1"
+              : isMapFullscreen
+                ? "fixed inset-0 z-50 flex h-dvh w-screen bg-[var(--bg-canvas)]"
+                : !isMapClosed && mobileScreenUsesMap
+                  ? isSituationScreen && !showMobileSituationPanel
+                    ? "relative flex min-w-0 shrink-0 h-[calc(100dvh-10rem)] min-h-[360px] sm:h-[50dvh] sm:min-h-[320px] md:h-[54dvh] md:min-h-[360px] sm:border-b-2 sm:border-[var(--border-strong)] lg:border-b-0 lg:col-start-2 lg:row-start-1 lg:row-span-2 lg:h-[calc(100dvh-1rem)] lg:min-h-[580px]"
+                    : "relative flex min-w-0 shrink-0 h-[42dvh] min-h-[240px] sm:h-[50dvh] sm:min-h-[320px] md:h-[54dvh] md:min-h-[360px] border-b-2 border-[var(--border-strong)] lg:border-b-0 lg:col-start-2 lg:row-start-1 lg:row-span-2 lg:h-[calc(100dvh-1rem)] lg:min-h-[580px]"
+                  : "hidden lg:relative lg:flex lg:min-w-0 lg:col-start-2 lg:row-start-1 lg:row-span-2 lg:h-[calc(100dvh-1rem)] lg:min-h-[580px]"
+          }
         >
           {catalogVolcano ? (catalogMapRegion ? (
             <EvacuationMap
@@ -1597,9 +1690,51 @@ export function App() {
               manualLocationPicking={manualLocationPicking}
               manualLocationPin={manualLocationPin}
               onPickManualLocation={(lat, lng) => setManualLocationPin({ lat, lng })}
+              isFullscreen={isMapFullscreen}
+              isHidden={isMapClosed}
+              layoutKey={`${activeScreen}-${showMobileSituationPanel}`}
+              mobileInfoOpen={mobileSituationInfoOpen}
+              onToggleMobileInfo={
+                isSituationScreen ? () => setMobileSituationInfoOpen((prev) => !prev) : undefined
+              }
+              onToggleFullscreen={() =>
+                setMapViewMode((prev) => (prev === "fullscreen" ? "normal" : "fullscreen"))
+              }
+              onCloseMap={() => setMapViewMode("closed")}
             />
           ) : (
-            <p className="m-auto p-4 text-sm">Koordinat peta belum tersedia dari MAGMA.</p>
+            <div className="relative flex w-full items-center justify-center p-4">
+              {!isMapClosed && (
+                <div className="absolute right-3 top-3 flex items-center gap-2 lg:hidden">
+                  {isSituationScreen && (
+                    <button
+                      type="button"
+                      onClick={() => setMobileSituationInfoOpen((prev) => !prev)}
+                      aria-expanded={mobileSituationInfoOpen}
+                      aria-label={mobileSituationInfoOpen ? "Sembunyikan info situasi" : "Tampilkan info situasi"}
+                      className={`inline-flex sm:hidden min-h-[44px] items-center gap-1.5 rounded-[4px] border-2 border-[var(--border-strong)] px-3 text-xs font-extrabold ${
+                        mobileSituationInfoOpen
+                          ? "bg-[var(--cta-primary)] text-[var(--cta-ink)]"
+                          : "bg-[var(--bg-surface)] text-[var(--ink-primary)]"
+                      }`}
+                    >
+                      <InfoCircleIcon size={16} />
+                      <span>Info</span>
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setMapViewMode("closed")}
+                    aria-label="Tutup tampilan peta"
+                    className="inline-flex min-h-[44px] items-center gap-1.5 rounded-[4px] border-2 border-[var(--border-strong)] bg-[var(--bg-surface)] px-3 text-xs font-extrabold text-[var(--ink-primary)]"
+                  >
+                    <CloseIcon size={16} />
+                    <span>Tutup Peta</span>
+                  </button>
+                </div>
+              )}
+              <p className="text-sm">Koordinat peta belum tersedia dari MAGMA.</p>
+            </div>
           )) : <EvacuationMap
             theme={theme}
             region={currentRegion}
@@ -1632,24 +1767,124 @@ export function App() {
             manualLocationPicking={activeScreen === "situation" && manualLocationPicking}
             manualLocationPin={manualLocationPin}
             onPickManualLocation={(lat, lng) => setManualLocationPin({ lat, lng })}
+            isFullscreen={isMapFullscreen}
+            isHidden={isMapClosed}
+            layoutKey={`${activeScreen}-${showMobileSituationPanel}`}
+            mobileInfoOpen={mobileSituationInfoOpen}
+            onToggleMobileInfo={
+              isSituationScreen ? () => setMobileSituationInfoOpen((prev) => !prev) : undefined
+            }
+            onToggleFullscreen={() =>
+              setMapViewMode((prev) => (prev === "fullscreen" ? "normal" : "fullscreen"))
+            }
+            onCloseMap={() => setMapViewMode("closed")}
           />}
         </div>
 
-        <div className={isNavigating ? "hidden" : "flex min-h-0 flex-1 flex-col border-t-2 border-[var(--border-strong)] bg-[var(--bg-canvas)] lg:w-[420px] lg:flex-none lg:border-t-0 lg:border-r-2"}>
-          <div className="flex items-center justify-between border-b border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-1 lg:hidden">
-            <span className="text-[11px] font-bold text-[var(--ink-secondary)]">
-              Panel Komando Evakuasi
-            </span>
-            <button
-              type="button"
-              onClick={() => setMobileMapExpanded((prev) => !prev)}
-              className="min-h-[44px] rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 text-xs font-bold text-[var(--ink-primary)]"
-            >
-              {mobileMapExpanded ? "Perbesar Panel" : "Perluas Peta"}
-            </button>
-          </div>
+        <div
+          className={
+            isNavigating
+              ? "hidden"
+              : isSituationScreen && !showMobileSituationPanel && !isMapClosed
+                ? "hidden sm:flex flex-1 flex-col bg-[var(--bg-canvas)] lg:col-start-1 lg:row-start-2 lg:border-r-2 lg:border-[var(--border-strong)] lg:max-h-[calc(100dvh-4.25rem)] lg:min-h-0"
+                : "flex flex-1 flex-col bg-[var(--bg-canvas)] lg:col-start-1 lg:row-start-2 lg:border-r-2 lg:border-[var(--border-strong)] lg:max-h-[calc(100dvh-4.25rem)] lg:min-h-0"
+          }
+        >
+          {isMapClosed ? (
+            mobileScreenUsesMap ? (
+              <div className="flex lg:hidden flex-wrap items-center justify-between gap-2 border-b-2 border-[var(--border-strong)] bg-[var(--bg-surface)] px-3.5 py-2.5">
+                <span className="inline-flex items-center gap-2 text-xs font-extrabold text-[var(--ink-secondary)]">
+                  <MapPanelIcon size={16} />
+                  <span>Peta disembunyikan</span>
+                </span>
+                <div className="flex flex-wrap items-center gap-2">
+                  {isSituationScreen && (
+                    <button
+                      type="button"
+                      onClick={() => setMobileSituationInfoOpen((prev) => !prev)}
+                      aria-expanded={mobileSituationInfoOpen}
+                      className={`inline-flex sm:hidden min-h-[40px] items-center gap-1.5 rounded-[4px] border-2 border-[var(--border-strong)] px-3 text-xs font-extrabold ${
+                        mobileSituationInfoOpen
+                          ? "bg-[var(--cta-primary)] text-[var(--cta-ink)]"
+                          : "bg-[var(--bg-elevated)] text-[var(--ink-primary)]"
+                      }`}
+                    >
+                      <InfoCircleIcon size={15} />
+                      <span>{mobileSituationInfoOpen ? "Tutup Info" : "Info"}</span>
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setMapViewMode("normal")}
+                    className="inline-flex min-h-[40px] items-center gap-1.5 rounded-[4px] border-2 border-[var(--border-strong)] bg-[var(--cta-primary)] px-3 text-xs font-extrabold text-[var(--cta-ink)]"
+                  >
+                    <MapPanelIcon size={16} />
+                    <span>Tampilkan Peta</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setMapViewMode("fullscreen")}
+                    className="inline-flex min-h-[40px] items-center gap-1.5 rounded-[4px] border-2 border-[var(--border-strong)] bg-[var(--bg-elevated)] px-3 text-xs font-extrabold text-[var(--ink-primary)] hover:bg-[var(--bg-canvas)]"
+                  >
+                    <FullscreenIcon size={16} />
+                    <span>Layar Penuh</span>
+                  </button>
+                </div>
+              </div>
+            ) : null
+          ) : mobileScreenUsesMap ? (
+            <>
+              {isSituationScreen && showMobileSituationPanel && (
+                <div className="flex sm:hidden items-center justify-between gap-2 border-b border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3.5 py-2">
+                  <span className="inline-flex items-center gap-1.5 text-xs font-extrabold text-[var(--ink-primary)]">
+                    <InfoCircleIcon size={15} className="text-[var(--primary)]" />
+                    <span>Info Situasi &amp; Rute</span>
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      handleCancelManualLocation();
+                      setMobileSituationInfoOpen(false);
+                    }}
+                    className="inline-flex min-h-[38px] items-center gap-1 rounded-[4px] border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-2.5 text-xs font-bold text-[var(--ink-primary)]"
+                  >
+                    <CloseIcon size={14} />
+                    <span>Tutup Info</span>
+                  </button>
+                </div>
+              )}
+              <div className="hidden sm:flex lg:hidden items-center justify-between gap-2 border-b border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-1.5">
+                <span className="text-[11px] font-bold text-[var(--ink-secondary)]">
+                  Panel Komando Evakuasi
+                </span>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setMapViewMode("fullscreen")}
+                    className="inline-flex min-h-[40px] items-center gap-1.5 rounded-[4px] border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-2.5 text-xs font-bold text-[var(--ink-primary)]"
+                  >
+                    <FullscreenIcon size={14} />
+                    <span>Layar Penuh</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setMapViewMode("closed")}
+                    className="inline-flex min-h-[40px] items-center gap-1 rounded-[4px] border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-2.5 text-xs font-bold text-[var(--ink-primary)]"
+                  >
+                    <CloseIcon size={14} />
+                    <span>Tutup Peta</span>
+                  </button>
+                </div>
+              </div>
+            </>
+          ) : null}
 
-          <div className="order-1 min-h-0 flex-1 overflow-y-auto lg:order-2">
+          <div
+            className={`w-full flex-1 lg:min-h-0 lg:overflow-y-auto ${
+              isSituationScreen && !showMobileSituationPanel ? "hidden sm:block" : ""
+            }`}
+          >
+            <div className="mx-auto w-full max-w-3xl lg:max-w-none">
             {catalogVolcano && <VolcanoOverview
               volcano={catalogVolcano}
               fetchedAt={volcanoCatalog.catalog?.fetched_at ?? null}
@@ -1819,36 +2054,8 @@ export function App() {
                 )}
               </>
             )}
+            </div>
           </div>
-
-          <nav
-            aria-label="Navigasi Utama"
-            className="order-2 shrink-0 grid grid-cols-4 divide-x divide-[var(--border-subtle)] border-t-2 border-[var(--border-strong)] bg-[var(--bg-elevated)] lg:order-1 lg:border-t-0 lg:border-b-2"
-          >
-            {navItems.map((item) => (
-              <button
-                key={item.label}
-                type="button"
-                onClick={() => {
-                  if (item.id !== "situation") handleCancelManualLocation();
-                  if (item.id !== "situation") setCatalogVolcanoCode(null);
-                  setActiveScreen(item.id);
-                  if (item.id === "report" && !reportPin && userLocation && originInCoverage) {
-                    setReportPin({ lat: userLocation.lat, lng: userLocation.lng });
-                  }
-                }}
-                aria-current={item.activeMatch ? "page" : undefined}
-                className={`flex min-h-[48px] flex-row items-center justify-center gap-1.5 px-2 py-2 text-xs font-extrabold transition-colors ${
-                  item.activeMatch
-                    ? "bg-[var(--cta-primary)] text-[var(--cta-ink)]"
-                    : "text-[var(--ink-primary)] hover:bg-[var(--bg-surface)]"
-                }`}
-              >
-                {item.icon}
-                <span className="truncate max-w-full">{item.label}</span>
-              </button>
-            ))}
-          </nav>
         </div>
 
         {isNavigating && (

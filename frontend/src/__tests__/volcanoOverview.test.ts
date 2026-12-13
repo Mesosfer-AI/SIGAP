@@ -3,6 +3,8 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { FALLBACK_REGIONS } from "../api/bffClient";
 import { HazardCredit } from "../components/HazardCredit";
+import { ExitFullscreenIcon, FullscreenIcon, InfoCircleIcon, MapPanelIcon, MenuIcon } from "../components/Icons";
+import { LandingPage } from "../components/LandingPage";
 import { TopStatusBar } from "../components/TopStatusBar";
 import { VolcanoOverview } from "../components/VolcanoOverview";
 import type { VolcanoCatalogItem } from "../types/models";
@@ -60,7 +62,75 @@ test("shows catalog status alongside the exit route panel", () => {
 
 test("credits MAGMA and does not invent a missing update time", () => {
   const html = renderToStaticMarkup(createElement(HazardCredit, { updatedAt: null }));
-  expect(html).toContain("MAGMA Indonesia, PVMBG");
-  expect(html).toContain("bukan kanal peringatan resmi PVMBG");
-  expect(html).toContain("waktu belum tersedia");
+  expect(html).toContain("MAGMA PVMBG");
+  expect(html).toContain("Bukan kanal resmi.");
+  expect(html).toContain("Update belum tersedia");
+});
+
+test("renders non-sticky headers and map view control icons", () => {
+  const topBarHtml = renderToStaticMarkup(createElement(TopStatusBar, {
+    regions: [...FALLBACK_REGIONS],
+    selectedRegionId: "merapi",
+    onSelectRegion: () => {},
+    catalog: [],
+    selectedVolcanoCode: null,
+    onSelectVolcano: () => {},
+    isOffline: false,
+    theme: "light",
+    onToggleTheme: () => {},
+    onOpenPosko: () => {},
+  }));
+  const topHeaderMatch = topBarHtml.match(/<header[^>]*>/);
+  expect(topHeaderMatch?.[0]).toBeTruthy();
+  expect(topHeaderMatch?.[0]).not.toContain("sticky");
+  expect(topHeaderMatch?.[0]).not.toContain("fixed");
+  expect(topBarHtml.match(/id="region-selector"/g)?.length).toBe(1);
+  expect(topBarHtml).toContain('aria-label="Buka menu navigasi"');
+  expect(topBarHtml).toContain('aria-expanded="false"');
+  expect(topBarHtml).not.toContain('role="menu"');
+
+  const landingHtml = renderToStaticMarkup(createElement(LandingPage, {
+    updatedAt: null,
+    theme: "light",
+    onToggleTheme: () => {},
+    isOffline: false,
+    onEnterApp: () => {},
+    onStartEvacuation: () => {},
+    regions: [...FALLBACK_REGIONS],
+    selectedRegionId: "merapi",
+    onSelectRegion: () => {},
+    catalog: [],
+    selectedVolcanoCode: null,
+    onSelectVolcano: () => {},
+    pwaInstall: {
+      isStandalone: false,
+      isInstalled: false,
+      canPrompt: false,
+      installing: false,
+      isIos: false,
+      installOutcome: "idle",
+      promptInstall: async () => "manual" as const,
+    },
+    disasterAlerts: {
+      permission: "default",
+      activeAlert: null,
+      notifyDisaster: () => {},
+      dismissAlert: () => {},
+    },
+  }));
+  const landingHeaderMatch = landingHtml.match(/<header[^>]*>[\s\S]*?<\/header>/);
+  expect(landingHeaderMatch?.[0]).toBeTruthy();
+  expect(landingHeaderMatch?.[0]).not.toContain("sticky");
+  expect(landingHeaderMatch?.[0]).not.toContain("fixed");
+  expect(landingHeaderMatch?.[0]).not.toContain("Buka menu navigasi");
+  expect(landingHeaderMatch?.[0]).toContain('role="status"');
+
+  const iconsHtml = renderToStaticMarkup(createElement("div", null,
+    createElement(FullscreenIcon, { size: 18 }),
+    createElement(ExitFullscreenIcon, { size: 18 }),
+    createElement(MapPanelIcon, { size: 18 }),
+    createElement(MenuIcon, { size: 18 }),
+    createElement(InfoCircleIcon, { size: 18 }),
+  ));
+  expect(iconsHtml.match(/<svg/g)?.length).toBe(5);
 });

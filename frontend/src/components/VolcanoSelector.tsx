@@ -9,6 +9,8 @@ export interface VolcanoSelectorProps {
   catalog: readonly VolcanoCatalogItem[];
   selectedVolcanoCode: string | null;
   onSelectVolcano: (code: string) => void;
+  fullWidth?: boolean;
+  className?: string;
 }
 
 export function VolcanoSelector({
@@ -20,6 +22,8 @@ export function VolcanoSelector({
   catalog,
   selectedVolcanoCode,
   onSelectVolcano,
+  fullWidth = false,
+  className,
 }: VolcanoSelectorProps) {
   const options = catalog.map((item) => {
     const region = regions.find((candidate) =>
@@ -39,7 +43,7 @@ export function VolcanoSelector({
       <label className="sr-only" htmlFor="region-selector">
         Pilih Kawasan Gunung Api
       </label>
-      <div className="relative flex w-fit items-center">
+      <div className={`relative flex ${fullWidth ? "w-full" : "w-full sm:w-fit"} items-center ${className ?? ""}`}>
         <select
           id="region-selector"
           value={autoGps ? "gps:auto" : selectedVolcanoCode ? `volcano:${selectedVolcanoCode}` : selectedRegionId}
@@ -50,7 +54,7 @@ export function VolcanoSelector({
             else onSelectRegion(value);
           }}
           aria-label="Pilih kawasan gunung api"
-          className="h-11 max-w-[148px] sm:max-w-[200px] appearance-none self-center truncate rounded-[4px] border border-[var(--border-strong)] bg-[var(--bg-elevated)] py-0 pl-3.5 pr-9 text-xs sm:text-sm font-bold leading-normal text-[var(--ink-primary)]"
+          className={`h-11 ${fullWidth ? "w-full" : "w-full sm:w-auto sm:min-w-[180px] sm:max-w-[240px]"} appearance-none self-center truncate rounded-[4px] border border-[var(--border-strong)] bg-[var(--bg-elevated)] py-0 pl-3.5 pr-9 text-xs sm:text-sm font-bold leading-normal text-[var(--ink-primary)]`}
         >
           {onAutoGps && <option value="gps:auto">Lokasi GPS</option>}
           {options.map(({ value, label }) => (

@@ -9,7 +9,14 @@ import {
   type JumpToOptions,
   type MapMouseEvent,
 } from "maplibre-gl";
-import { CloseIcon, GpsTargetIcon, LayersIcon } from "../components/Icons";
+import {
+  CloseIcon,
+  ExitFullscreenIcon,
+  FullscreenIcon,
+  GpsTargetIcon,
+  InfoCircleIcon,
+  LayersIcon,
+} from "../components/Icons";
 import type {
   GeoJsonFeatureCollection,
   RegionDefinition,
@@ -56,6 +63,13 @@ export interface EvacuationMapProps {
   manualLocationPicking?: boolean;
   manualLocationPin?: { lat: number; lng: number } | null;
   onPickManualLocation?: (lat: number, lng: number) => void;
+  isFullscreen?: boolean;
+  isHidden?: boolean;
+  layoutKey?: string;
+  mobileInfoOpen?: boolean;
+  onToggleMobileInfo?: () => void;
+  onToggleFullscreen?: () => void;
+  onCloseMap?: () => void;
 }
 
 const EMPTY_COLLECTION: GeoJsonFeatureCollection = {
@@ -177,6 +191,13 @@ export function EvacuationMap({
   manualLocationPicking = false,
   manualLocationPin = null,
   onPickManualLocation,
+  isFullscreen = false,
+  isHidden = false,
+  layoutKey = "",
+  mobileInfoOpen = false,
+  onToggleMobileInfo,
+  onToggleFullscreen,
+  onCloseMap,
 }: EvacuationMapProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<MapLibreMap | null>(null);
@@ -638,8 +659,27 @@ export function EvacuationMap({
   ]);
 
   useEffect(() => {
+    if (isHidden) return;
     const map = mapRef.current;
-    if (!map || lastRegionIdRef.current === region.region_id) {
+    if (!map) return;
+    map.resize();
+    const frame = window.requestAnimationFrame(() => {
+      mapRef.current?.resize();
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [isFullscreen, isHidden, layoutKey]);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    const container = containerRef.current;
+    if (
+      !map ||
+      isHidden ||
+      !container ||
+      container.clientWidth === 0 ||
+      container.clientHeight === 0 ||
+      lastRegionIdRef.current === region.region_id
+    ) {
       return;
     }
     lastRegionIdRef.current = region.region_id;
@@ -656,11 +696,23 @@ export function EvacuationMap({
         maxZoom: 12,
       },
     );
-  }, [region]);
+  }, [region, isHidden, layoutKey]);
 
   useEffect(() => {
     const map = mapRef.current;
-    if (!map || !overviewOnly || overviewZonesLoading || overviewZonesFramedRef.current) return;
+    const container = containerRef.current;
+    if (
+      !map ||
+      isHidden ||
+      !container ||
+      container.clientWidth === 0 ||
+      container.clientHeight === 0 ||
+      !overviewOnly ||
+      overviewZonesLoading ||
+      overviewZonesFramedRef.current
+    ) {
+      return;
+    }
     const features = [...hazardCollection.features, ...overviewRecommendationZones.features];
     const polygons = features.flatMap(({ geometry }) => {
       if (geometry.type === "Polygon") return [geometry.coordinates];
@@ -676,7 +728,7 @@ export function EvacuationMap({
     }
     overviewZonesFramedRef.current = true;
     map.fitBounds(bounds, { padding: 32, duration: 450, maxZoom: 13.5 });
-  }, [hazardCollection, overviewOnly, overviewRecommendationZones, overviewZonesLoading, region]);
+  }, [hazardCollection, overviewOnly, overviewRecommendationZones, overviewZonesLoading, region, isHidden, layoutKey]);
 
   useEffect(() => {
     const map = mapRef.current;
@@ -944,7 +996,7 @@ export function EvacuationMap({
       )}
 
       {isReportPinMode && (
-        <div className="pointer-events-none absolute top-3 left-3 z-10 w-fit max-w-[calc(100%-12.5rem)] rounded-[4px] border-2 border-[var(--border-strong)] bg-[var(--caution-bg)] px-3 py-2 text-xs font-extrabold leading-snug text-[var(--caution)] shadow-sm">
+        <div className="pointer-events-none absolute top-3 left-3 z-10 w-fit max-w-[calc(100%-13.5rem)] sm:max-w-[calc(100%-22rem)] rounded-[4px] border-2 border-[var(--border-strong)] bg-[var(--caution-bg)] px-3 py-2 text-xs font-extrabold leading-snug text-[var(--caution)] shadow-sm">
           Klik titik di peta untuk memindahkan pin hambatan jalan (radius blokir 100 m)
         </div>
       )}
@@ -952,7 +1004,11 @@ export function EvacuationMap({
       {isOffline && !pmtilesUrl && !webglError && (
         <div
           className={`pointer-events-none absolute left-3 z-10 w-fit max-w-[calc(100%-1.5rem)] rounded-[4px] border border-[var(--border-strong)] bg-[var(--bg-surface)] px-2.5 py-1 text-xs font-semibold text-[var(--ink-secondary)] shadow-sm ${
-            navigationActive ? "bottom-28" : isReportPinMode ? "top-16" : "top-3 max-w-[calc(100%-12.5rem)]"
+            navigationActive
+              ? "bottom-28"
+              : isReportPinMode
+                ? "bottom-10 sm:bottom-auto sm:top-16"
+                : "bottom-10 sm:bottom-auto sm:top-3 sm:max-w-[calc(100%-22rem)]"
           }`}
         >
           {overviewOnly ? "Peta dasar wilayah ini memerlukan internet."
@@ -978,31 +1034,92 @@ export function EvacuationMap({
         </>
       )}
 
-      {!overviewOnly && <div className={`absolute right-3 flex flex-col items-end gap-2 ${navigationActive ? "top-[max(0.75rem,env(safe-area-inset-top))] z-40" : "top-3 z-10"}`}>
-        <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={handleRecenterUser}
-            disabled={!userLocation}
-            aria-label="Pusatkan peta ke posisi Anda"
-            className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-[4px] border-2 border-[var(--border-strong)] bg-[var(--bg-surface)] px-2.5 text-[var(--ink-primary)] shadow-[0_2px_0_var(--border-strong)] disabled:opacity-60"
-          >
-            <GpsTargetIcon size={18} />
-          </button>
+      {(!overviewOnly || Boolean(userLocation) || Boolean(onToggleFullscreen) || Boolean(onCloseMap) || Boolean(onToggleMobileInfo)) && (
+        <div
+          className={`absolute right-3 flex flex-col items-end gap-2 ${
+            navigationActive || isFullscreen
+              ? "top-[max(0.75rem,env(safe-area-inset-top))] z-40"
+              : "top-3 z-10"
+          }`}
+        >
+          <div className="flex flex-wrap items-center justify-end gap-1.5 sm:gap-2">
+            {onToggleMobileInfo && !navigationActive && (
+              <button
+                type="button"
+                onClick={onToggleMobileInfo}
+                aria-expanded={Boolean(mobileInfoOpen)}
+                aria-label={mobileInfoOpen ? "Sembunyikan info situasi" : "Tampilkan info situasi"}
+                title="Info Situasi & Rute"
+                className={`inline-flex sm:hidden min-h-[44px] items-center gap-1.5 rounded-[4px] border-2 border-[var(--border-strong)] px-3 text-xs font-extrabold shadow-[0_2px_0_var(--border-strong)] ${
+                  mobileInfoOpen
+                    ? "bg-[var(--cta-primary)] text-[var(--cta-ink)]"
+                    : "bg-[var(--bg-surface)] text-[var(--ink-primary)] hover:bg-[var(--bg-elevated)]"
+                }`}
+              >
+                <InfoCircleIcon size={17} />
+                <span>Info</span>
+              </button>
+            )}
 
-          <button
-            type="button"
-            onClick={() => setLayerMenuOpen((prev) => !prev)}
-            aria-expanded={layerMenuOpen}
-            aria-controls="map-layers-popover"
-            className="inline-flex min-h-[44px] items-center gap-2 rounded-[4px] border-2 border-[var(--border-strong)] bg-[var(--bg-surface)] px-3.5 text-xs font-extrabold text-[var(--ink-primary)] shadow-[0_2px_0_var(--border-strong)]"
-          >
-            <LayersIcon size={16} />
-            <span className={navigationActive ? "sr-only sm:not-sr-only" : undefined}>Layer Peta</span>
-          </button>
-        </div>
+            {(!overviewOnly || Boolean(userLocation)) && (
+              <button
+                type="button"
+                onClick={handleRecenterUser}
+                disabled={!userLocation}
+                aria-label="Pusatkan peta ke posisi Anda"
+                title="Pusatkan ke Lokasi Anda"
+                className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-[4px] border-2 border-[var(--border-strong)] bg-[var(--bg-surface)] px-2.5 text-[var(--ink-primary)] shadow-[0_2px_0_var(--border-strong)] disabled:opacity-60"
+              >
+                <GpsTargetIcon size={18} />
+              </button>
+            )}
 
-        {layerMenuOpen && (
+            {!overviewOnly && (
+              <button
+                type="button"
+                onClick={() => setLayerMenuOpen((prev) => !prev)}
+                aria-expanded={layerMenuOpen}
+                aria-controls="map-layers-popover"
+                className="inline-flex min-h-[44px] items-center gap-2 rounded-[4px] border-2 border-[var(--border-strong)] bg-[var(--bg-surface)] px-3 text-xs font-extrabold text-[var(--ink-primary)] shadow-[0_2px_0_var(--border-strong)]"
+              >
+                <LayersIcon size={16} />
+                <span className={navigationActive ? "sr-only sm:not-sr-only" : "hidden sm:inline"}>
+                  Layer Peta
+                </span>
+              </button>
+            )}
+
+            {onToggleFullscreen && (
+              <button
+                type="button"
+                onClick={onToggleFullscreen}
+                aria-pressed={isFullscreen}
+                aria-label={isFullscreen ? "Keluar dari peta layar penuh" : "Buka peta layar penuh"}
+                title={isFullscreen ? "Keluar Layar Penuh (Esc)" : "Peta Layar Penuh"}
+                className="inline-flex min-h-[44px] items-center gap-1.5 rounded-[4px] border-2 border-[var(--border-strong)] bg-[var(--bg-surface)] px-3 text-xs font-extrabold text-[var(--ink-primary)] shadow-[0_2px_0_var(--border-strong)] hover:bg-[var(--bg-elevated)]"
+              >
+                {isFullscreen ? <ExitFullscreenIcon size={18} /> : <FullscreenIcon size={18} />}
+                <span className={isFullscreen ? "inline" : "hidden sm:inline"}>
+                  {isFullscreen ? "Keluar Penuh" : "Layar Penuh"}
+                </span>
+              </button>
+            )}
+
+            {onCloseMap && !navigationActive && (
+              <button
+                type="button"
+                onClick={onCloseMap}
+                aria-label="Tutup tampilan peta"
+                title="Tutup Peta"
+                className="inline-flex lg:hidden min-h-[44px] items-center gap-1.5 rounded-[4px] border-2 border-[var(--border-strong)] bg-[var(--bg-surface)] px-3 text-xs font-extrabold text-[var(--ink-primary)] shadow-[0_2px_0_var(--border-strong)] hover:bg-[var(--bg-elevated)]"
+              >
+                <CloseIcon size={18} />
+                <span className="hidden sm:inline">Tutup Peta</span>
+              </button>
+            )}
+          </div>
+
+          {!overviewOnly && layerMenuOpen && (
           <section
             id="map-layers-popover"
             aria-label="Pengaturan Layer dan Legenda Peta"
@@ -1119,7 +1236,8 @@ export function EvacuationMap({
             </div>
           </section>
         )}
-      </div>}
+        </div>
+      )}
     </div>
   );
 }
