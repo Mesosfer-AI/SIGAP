@@ -1,4 +1,4 @@
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 
 use axum::{
     Json,
@@ -64,6 +64,96 @@ pub struct VolcanoCatalogHazards {
     official_krb_zones: Option<Value>,
     recommendation_issued_at: Option<String>,
     recommendation_status: RecommendationStatus,
+}
+
+// This is a download filter, never a decision that a user is in a zone.
+// Only the client evaluates its GPS position against the full polygons.
+fn extend_bounds(bounds: &mut Option<[f64; 4]>, coords: &Value) {
+    let Some(items) = coords.as_array() else {
+        return;
+    };
+    if let (Some(x), Some(y)) = (
+        items.first().and_then(Value::as_f64),
+        items.get(1).and_then(Value::as_f64),
+    ) {
+        let b = bounds.get_or_insert([x, y, x, y]);
+        *b = [b[0].min(x), b[1].min(y), b[2].max(x), b[3].max(y)];
+    } else {
+        for item in items {
+            extend_bounds(bounds, item);
+        }
+    }
+}
+
+type Bounds = BTreeMap<String, [f64; 4]>;
+
+#[utoipa::path(get, path="/bff/v1/volcanoes/zone-index", tag="Geohazards & Location",
+    responses((status=200, description="KRB and recommendation envelopes by volcano code, west/south/east/north",body=Object),
+              (status=502,description="Zone index unavailable",body=ErrorResponse)))]
+pub async fn zone_index(State(state): State<AppState>) -> AppResult<Json<Bounds>> {
+    const KEY: &str = "sigap:volcano:bounds:v1";
+    if let Ok(Some(bounds)) = state.cache.get_json::<Bounds>(KEY).await {
+        return Ok(Json(bounds));
+    }
+    // Coalesce concurrent cold starts instead of parsing all KRB files per device.
+    static INDEX_BUILD: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+    let _guard = INDEX_BUILD.lock().await;
+    if let Ok(Some(bounds)) = state.cache.get_json::<Bounds>(KEY).await {
+        return Ok(Json(bounds));
+    }
+    let (catalog, reports) = with_fresh_magma(async {
+        tokio::try_join!(
+            state.magma.fetch_volcano_list(),
+            state.magma.fetch_var_list()
+        )
+    })
+    .await?;
+    let dir = state.config.pack_dir.clone();
+    let index = tokio::task::spawn_blocking(move || {
+        let mut index = Bounds::new();
+        for item in &catalog {
+            let code = item.ga_code.trim().to_ascii_uppercase();
+            if !(2..=12).contains(&code.len()) || !code.bytes().all(|b| b.is_ascii_alphanumeric()) {
+                continue;
+            }
+            let name = item.ga_nama_gapi.trim();
+            let krb = catalog_krb_zones(&code, Some(name), &dir);
+            let var = reports
+                .iter()
+                .find(|v| v.gunung_api.code.trim().eq_ignore_ascii_case(&code));
+            let (zones, _, _) = build_var_overlay(&code, name, Some(item), var);
+            let mut bounds = None;
+            for collection in krb.iter().chain(std::iter::once(&zones)) {
+                if let Some(features) = collection["features"].as_array() {
+                    for feature in features {
+                        extend_bounds(&mut bounds, &feature["geometry"]["coordinates"]);
+                    }
+                }
+            }
+            if let Some(b) = bounds {
+                index.insert(code, b);
+            }
+        }
+        index
+    })
+    .await
+    .map_err(|e| AppError::Internal(e.to_string()))?;
+    if index.is_empty() {
+        return Err(AppError::Upstream("No mapped zones available".into()));
+    }
+    let _ = state.cache.set_json_ex(KEY, &index, 120).await;
+    Ok(Json(index))
+}
+
+#[test]
+fn envelope_includes_disconnected_polygons_and_recommendations() {
+    let mut b = None;
+    extend_bounds(
+        &mut b,
+        &serde_json::json!([[[[110.1, -7.1], [110.3, -7.5]]], [[[110.6, -7.4]]]]),
+    );
+    extend_bounds(&mut b, &serde_json::json!([[[110.2, -7.7]]]));
+    assert_eq!(b, Some([110.1, -7.7, 110.6, -7.1]));
 }
 
 #[utoipa::path(

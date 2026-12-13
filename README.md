@@ -19,8 +19,8 @@ Sumber informasi kebencanaan adalah MAGMA Indonesia, PVMBG. SIGAP-Rute bukan kan
 
 ## Cara kerja
 
-1. **Pilih gunung** dari katalog MAGMA. Peta menampilkan status aktivitas, rekomendasi, dan batas KRB sesuai data yang tersedia.
-2. **Izinkan akses lokasi** atau pilih dan konfirmasi titik awal di peta. Jika titik berada di dalam zona yang terpetakan, aplikasi otomatis mencari jalan keluar.
+1. **Izinkan GPS.** SIGAP-Rute memeriksa posisi terhadap poligon KRB dan zona rekomendasi yang tersedia. Anda tetap bisa memilih gunung atau menentukan titik awal di peta secara manual.
+2. **Pencarian rute otomatis** dimulai jika posisi yang masih berlaku berada dalam zona satu gunung. Di luar zona, aplikasi tidak mencari rute. Jika zona beberapa gunung bertumpang tindih atau pemeriksaan belum lengkap, ikuti arahan petugas. Saat offline, pemeriksaan terbatas pada paket wilayah yang tersimpan.
 3. **Periksa hasilnya.** Jika ada jalur yang memenuhi syarat, peta menampilkan rute, jarak, dan petunjuk arah. Di wilayah yang mendukung pos evakuasi, pengguna juga dapat memilih pos aktif yang sudah diverifikasi.
 
 Relawan dapat mengusulkan pos dan melaporkan hambatan jalan. Operator meninjau laporan sebelum aplikasi menggunakannya untuk memblokir ruas jalan. Setiap pos memiliki masa berlaku verifikasi.

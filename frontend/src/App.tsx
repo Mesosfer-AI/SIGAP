@@ -59,6 +59,8 @@ import { readPoskoUpdates, savePoskoUpdates } from "./posko/store";
 import { createPoskoVerifier, poskoGraphId, type PoskoGraphScope, type PoskoUpdate } from "./posko/updates";
 import { routerClient } from "./routing/routerClient";
 import { useCatalogExit } from "./routing/useCatalogExit";
+import { useGpsZone } from "./routing/useGpsZone";
+import { freshPosition } from "./routing/gpsZone";
 import { evacuationZones } from "./routing/dijkstraAStar";
 import {
   type GeoJsonFeatureCollection,
@@ -269,10 +271,17 @@ export function App() {
     );
     return () => window.clearTimeout(timeout);
   }, [approximateGpsPosition]);
+  const autoGps = centerMapOnDevice && userLocation?.source === "gps" &&
+    activeScreen === "situation" && !manualLocationPicking && !gpsSearching;
+  const gpsZone = useGpsZone(autoGps ? userLocation : null, regions, isOffline);
+  const detectedCode = gpsZone?.code;
+  const matchedRegion = regions.find((r) => r.volcano_code === detectedCode);
+  const gpsMatchesRegion = matchedRegion?.region_id === selectedRegionId;
   const catalogExit = useCatalogExit(
     showLanding ? undefined : catalogVolcano,
     volcanoCatalog.hazards,
-    manualLocationPicking || gpsSearching ? null : userLocation,
+    manualLocationPicking || gpsSearching || (autoGps && detectedCode !== catalogVolcano?.code)
+      ? null : userLocation,
     isOffline,
   );
   const cancelGpsRequestRef = useRef<(() => void) | null>(null);
@@ -324,6 +333,8 @@ export function App() {
       ? "Mencari lokasi perangkat."
       : !userLocation
         ? "Titik awal evakuasi belum tersedia. Gunakan GPS atau pilih titik di peta."
+        : autoGps && !gpsMatchesRegion
+          ? gpsZone?.message ?? "Memeriksa zona GPS…"
         : !originInCoverage
           ? `Posisi Anda di luar cakupan paket ${currentRegion.name}. Pilih wilayah yang sesuai.`
           : null;
@@ -455,12 +466,12 @@ export function App() {
         setKrbByRegion((previous) => ({ ...previous, [regionId]: cachedKrbZones }));
       }
 
-      if (isRegionChange) {
+      if (isRegionChange || (prefetchRoadGraph && !hasGraphReady)) {
         try {
           const [tileRec, graphRec, cachedSnap, localOutbox] =
             await Promise.all([
               db.vectorTiles.get(regionId),
-              db.roadGraphs.get(regionId),
+              prefetchRoadGraph ? db.roadGraphs.get(regionId) : undefined,
               getCachedSnapshot(regionId),
               listOutboxForRegion(regionId),
             ]);
@@ -583,9 +594,11 @@ export function App() {
     [refreshAllPackStatuses],
   );
 
+  const shouldLoadRoads = !showLanding && !catalogVolcanoCode &&
+    (isNavigating || userLocation?.source === "manual" || gpsMatchesRegion || !centerMapOnDevice);
   useEffect(() => {
-    void loadRegionData(selectedRegionId, isOffline, !showLanding);
-  }, [selectedRegionId, isOffline, loadRegionData, showLanding]);
+    void loadRegionData(selectedRegionId, isOffline, shouldLoadRoads);
+  }, [selectedRegionId, isOffline, loadRegionData, shouldLoadRoads]);
 
   useEffect(() => {
     if (isOffline) return;
@@ -664,17 +677,26 @@ export function App() {
     return ignored > 0 ? `${outcome} ${ignored} pesan tidak diterapkan.` : outcome;
   }, [poskoScope, poskoScopeKey, disasterAlerts, currentRegion.name, isOffline]);
 
+  const monitorRegion = !catalogVolcanoCode &&
+    (!centerMapOnDevice || gpsMatchesRegion || isNavigating || userLocation?.source === "manual");
   useEffect(() => {
+    disasterAlerts.dismissAlert();
+  }, [selectedRegionId, catalogVolcanoCode, monitorRegion, disasterAlerts.dismissAlert]);
+
+  useEffect(() => {
+    if (!monitorRegion) return;
     const detected = detectDisasterAlert({
       regionName: currentRegion.name,
       snapshot,
-      locationCheck,
+      locationCheck: locationCheck?.lat === userLocation?.lat && locationCheck?.lng === userLocation?.lng
+        ? locationCheck : null,
       isOffline,
     });
     if (detected) {
       disasterAlerts.notifyDisaster(detected);
     }
   }, [
+    monitorRegion, userLocation,
     currentRegion.name,
     snapshot,
     locationCheck,
@@ -732,7 +754,7 @@ export function App() {
     const requestId = ++locationCheckIdRef.current;
     setLocationCheck(null);
     setLocationError(null);
-    if (!userLocation || !originInCoverage) {
+    if (!userLocation || !originInCoverage || catalogVolcanoCode || (autoGps && !gpsMatchesRegion)) {
       setLocationLoading(false);
       return;
     }
@@ -754,7 +776,7 @@ export function App() {
     } finally {
       if (locationCheckIdRef.current === requestId) setLocationLoading(false);
     }
-  }, [userLocation, originInCoverage, snapshot, officialKrbZones]);
+  }, [userLocation, originInCoverage, snapshot, officialKrbZones, catalogVolcanoCode, autoGps, gpsMatchesRegion]);
 
   useEffect(() => {
     void runLocationCheck();
@@ -764,12 +786,13 @@ export function App() {
   }, [runLocationCheck]);
 
   useEffect(() => {
-    if (showLanding || activeScreen !== "situation" || manualLocationPicking || gpsSearching ||
+    if (activeScreen !== "situation" || manualLocationPicking || gpsSearching ||
       userLocation?.source !== "gps" || !navigator.geolocation) return;
     let active = true;
     const watchId = navigator.geolocation.watchPosition(({ coords, timestamp }) => {
       if (!active || document.visibilityState === "hidden" || !isUsableGpsFix(coords)) return;
       const { latitude: lat, longitude: lng } = coords;
+      if (!freshPosition({ lat, lng, acquiredAt: timestamp }, Date.now())) return;
       const currentZones = zonesRef.current;
       setUserLocation((previous) => {
         if (previous?.source !== "gps" || timestamp <= previous.acquiredAt) return previous;
@@ -777,7 +800,7 @@ export function App() {
         const zoneNow = findContainingHazardIds(lat, lng, currentZones).length > 0;
         if (zoneBefore === zoneNow && haversineDistanceM(previous.lat, previous.lng, lat, lng) < 35) {
           return timestamp - previous.acquiredAt >= GPS_ROUTE_MAX_AGE_MS / 2
-            ? { ...previous, acquiredAt: timestamp }
+            ? { ...previous, lat, lng, acquiredAt: timestamp }
             : previous;
         }
         return { ...previous, lat, lng, acquiredAt: timestamp };
@@ -804,7 +827,7 @@ export function App() {
     const watchId = navigator.geolocation.watchPosition(({ coords, timestamp }) => {
       if (!active) return;
       const { latitude: lat, longitude: lng, accuracy } = coords;
-      if (!isUsableGpsFix(coords)) {
+      if (!isUsableGpsFix(coords) || !freshPosition({ lat, lng, acquiredAt: timestamp }, Date.now())) {
         setNavigationGpsStatus("Sinyal GPS kurang akurat. Peta memakai posisi terakhir yang tersedia.");
         return;
       }
@@ -863,6 +886,13 @@ export function App() {
       return;
     }
     const position = navigationFixRef.current ?? userLocation;
+    if (position && !destinationSiteId && userLocation?.source === "gps" &&
+        !findContainingHazardIds(position.lat, position.lng, mappedEvacuationZones).length) {
+      // Stop a zone-exit search once GPS leaves the polygon. A selected
+      // evacuation site remains an explicit destination outside that zone.
+      handleEndNavigation();
+      return;
+    }
     if (!position || !isWithinNavigationBounds(position, [minLng, minLat, maxLng, maxLat])) {
       stopSpeech();
       setRoutingLoading(false);
@@ -967,14 +997,14 @@ export function App() {
     maxLng,
     maxLat,
     gpsRerouteRequest,
+    mappedEvacuationZones,
     combinedHazardCollection,
     volunteerHazardCollection,
     closedPoskoEdgeIds,
     poskoHydrating,
   ]);
 
-  const handleSelectRegion = (nextRegionId: string) => {
-    setCenterMapOnDevice(false);
+  const selectRegion = (nextRegionId: string) => {
     if (catalogVolcanoCode) {
       handleCancelManualLocation();
       setCatalogVolcanoCode(null);
@@ -999,6 +1029,11 @@ export function App() {
     }
   };
 
+  const handleSelectRegion = (id: string) => {
+    setCenterMapOnDevice(false);
+    selectRegion(id);
+  };
+
   const handleSelectCatalogVolcano = (code: string) => {
     setCenterMapOnDevice(false);
     const region = regions.find((item) => item.volcano_code === code);
@@ -1012,13 +1047,25 @@ export function App() {
     setActiveScreen("situation");
   };
 
+  const openOnDetection = useRef(showLanding);
+  useEffect(() => {
+    if (!detectedCode || !autoGps || (showLanding && !openOnDetection.current)) return;
+    if (matchedRegion) {
+      if (!gpsMatchesRegion || catalogVolcanoCode) selectRegion(matchedRegion.region_id);
+    } else if (volcanoCatalog.catalog?.volcanoes.some((v) => v.code === detectedCode)) {
+      setCatalogVolcanoCode(detectedCode);
+    } else return;
+    openOnDetection.current = false;
+    setShowLanding(false);
+  }, [autoGps, detectedCode, matchedRegion, gpsMatchesRegion, catalogVolcanoCode, volcanoCatalog.catalog, showLanding]);
+
   const handleUseGps = useCallback(() => {
     attemptedGpsRef.current = true;
     cancelGpsRequestRef.current?.();
     setGpsError(null);
     setGpsSearching(true);
     setApproximateGpsPosition(null);
-    setUserLocation((previous) => previous?.source === "gps" ? null : previous);
+    setUserLocation(null);
     if (!window.isSecureContext) {
       setGpsSearching(false);
       setGpsError("Lokasi GPS memerlukan HTTPS. Buka situs melalui HTTPS atau pilih titik di peta.");
@@ -1053,6 +1100,8 @@ export function App() {
     const watchId = geolocation.watchPosition(
       (position) => {
         if (!active) return;
+        if (!Number.isFinite(position.timestamp) || position.timestamp > Date.now() ||
+          Date.now() - position.timestamp >= GPS_ROUTE_MAX_AGE_MS) return;
         if (!isUsableGpsFix(position.coords)) {
           const { latitude, longitude, accuracy } = position.coords;
           if (Number.isFinite(latitude) && Math.abs(latitude) <= 90 &&
@@ -1094,14 +1143,23 @@ export function App() {
   }, []);
 
   useEffect(() => {
-    if (showLanding || activeScreen !== "situation" || attemptedGpsRef.current) return;
+    if (activeScreen !== "situation" || attemptedGpsRef.current) return;
     const timer = window.setTimeout(() => {
       if (!attemptedGpsRef.current) handleUseGps();
     }, 0);
     return () => window.clearTimeout(timer);
-  }, [showLanding, activeScreen, handleUseGps]);
+  }, [activeScreen, handleUseGps]);
 
   useEffect(() => () => cancelGpsRequestRef.current?.(), []);
+
+  const resumeAutoGps = () => {
+    openOnDetection.current = showLanding;
+    setCenterMapOnDevice(true);
+    setCatalogVolcanoCode(null);
+    setActiveScreen("situation");
+    handleCancelManualLocation();
+    handleUseGps();
+  };
 
   const handleBeginManualLocation = () => {
     attemptedGpsRef.current = true;
@@ -1428,6 +1486,9 @@ export function App() {
   if (showLanding) {
     return (
       <LandingPage
+        autoGps={centerMapOnDevice && !detectedCode && userLocation?.source !== "manual"}
+        onAutoGps={resumeAutoGps}
+        gpsStatus={gpsSearching ? "Mencari lokasi GPS…" : gpsError ?? gpsZone?.message}
         updatedAt={catalogVolcano ? volcanoCatalog.catalog?.fetched_at ?? null : snapshot?.generated_at ?? null}
         theme={theme}
         onToggleTheme={toggleTheme}
@@ -1459,6 +1520,8 @@ export function App() {
     <div className="flex h-dvh w-full max-w-full flex-col overflow-x-hidden bg-[var(--bg-canvas)] text-[var(--ink-primary)]">
       {!isNavigating && (
         <TopStatusBar
+          autoGps={centerMapOnDevice && !detectedCode && activeScreen === "situation" && userLocation?.source !== "manual"}
+          onAutoGps={resumeAutoGps}
           regions={regions}
           selectedRegionId={selectedRegionId}
           onSelectRegion={handleSelectRegion}
@@ -1469,11 +1532,14 @@ export function App() {
           theme={theme}
           onToggleTheme={toggleTheme}
           onOpenPosko={() => setPoskoOpen(true)}
-          onOpenLanding={() => setShowLanding(true)}
+          onOpenLanding={() => { openOnDetection.current = false; setShowLanding(true); }}
         />
       )}
       <HazardCredit catalog={!!catalogVolcano}
         updatedAt={catalogVolcano ? volcanoCatalog.catalog?.fetched_at ?? null : snapshot?.generated_at ?? null} />
+      {gpsZone && <p role="status" className="shrink-0 px-3 py-1 text-center text-xs font-semibold">
+        {gpsZone.message}
+      </p>}
       {!catalogVolcano && disasterAlerts.activeAlert && (
         <DisasterAlertBanner
           alert={disasterAlerts.activeAlert}
@@ -1508,6 +1574,7 @@ export function App() {
               region={catalogMapRegion}
               summitName={catalogVolcano.name}
               overviewOnly
+              centerOnFirstLocation={autoGps}
               overviewZonesLoading={volcanoCatalog.hazards.loading}
               theme={theme}
               pmtilesUrl={null}
@@ -1621,7 +1688,7 @@ export function App() {
                     <button type="button" disabled={!manualLocationPin} onClick={handleConfirmManualLocation}>Konfirmasi Titik</button>
                     <button type="button" onClick={handleCancelManualLocation}>Batal</button>
                   </> : <>
-                    <button type="button" onClick={handleUseGps}>
+                    <button type="button" onClick={resumeAutoGps}>
                       {gpsSearching ? "Ulangi Pencarian GPS" : "Gunakan GPS"}
                     </button>
                     <button type="button" onClick={handleBeginManualLocation}>Pilih Titik di Peta</button>
@@ -1672,10 +1739,7 @@ export function App() {
                 onSelectSuggestedRegion={suggestedRegion ? () => handleSelectRegion(suggestedRegion.region_id) : undefined}
                 isOffline={isOffline}
                 onStartEvacuation={() => void handleStartEvacuation()}
-                onUseGps={() => {
-                  handleCancelManualLocation();
-                  handleUseGps();
-                }}
+                onUseGps={resumeAutoGps}
                 onRecheckLocation={() => void runLocationCheck()}
                 onOpenOfflinePacks={() => setActiveScreen("packs")}
                 onRetrySnapshot={() => void loadRegionData(selectedRegionId, isOffline)}

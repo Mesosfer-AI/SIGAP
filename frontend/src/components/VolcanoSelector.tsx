@@ -1,6 +1,8 @@
 import type { RegionDefinition, VolcanoCatalogItem } from "../types/models";
 
 export interface VolcanoSelectorProps {
+  autoGps?: boolean;
+  onAutoGps?: () => void;
   regions: RegionDefinition[];
   selectedRegionId: string;
   onSelectRegion: (regionId: string) => void;
@@ -10,6 +12,8 @@ export interface VolcanoSelectorProps {
 }
 
 export function VolcanoSelector({
+  autoGps,
+  onAutoGps,
   regions,
   selectedRegionId,
   onSelectRegion,
@@ -38,15 +42,17 @@ export function VolcanoSelector({
       <div className="relative flex w-fit items-center">
         <select
           id="region-selector"
-          value={selectedVolcanoCode ? `volcano:${selectedVolcanoCode}` : selectedRegionId}
+          value={autoGps ? "gps:auto" : selectedVolcanoCode ? `volcano:${selectedVolcanoCode}` : selectedRegionId}
           onChange={(event) => {
             const value = event.target.value;
-            if (value.startsWith("volcano:")) onSelectVolcano(value.slice(8));
+            if (value === "gps:auto") onAutoGps?.();
+            else if (value.startsWith("volcano:")) onSelectVolcano(value.slice(8));
             else onSelectRegion(value);
           }}
           aria-label="Pilih kawasan gunung api"
           className="h-11 max-w-[148px] sm:max-w-[200px] appearance-none self-center truncate rounded-[4px] border border-[var(--border-strong)] bg-[var(--bg-elevated)] py-0 pl-3.5 pr-9 text-xs sm:text-sm font-bold leading-normal text-[var(--ink-primary)]"
         >
+          {onAutoGps && <option value="gps:auto">Lokasi GPS</option>}
           {options.map(({ value, label }) => (
             <option key={value} value={value}>{label}</option>
           ))}

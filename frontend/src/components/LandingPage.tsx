@@ -19,6 +19,7 @@ import {
 } from "./Icons";
 
 export interface LandingPageProps extends VolcanoSelectorProps {
+  gpsStatus?: string | null;
   updatedAt: string | null;
   theme: MapTheme;
   onToggleTheme: () => void;
@@ -30,6 +31,7 @@ export interface LandingPageProps extends VolcanoSelectorProps {
 }
 
 export function LandingPage({
+  gpsStatus,
   updatedAt,
   theme,
   onToggleTheme,
@@ -155,9 +157,10 @@ export function LandingPage({
                 Rute Evakuasi Gunung Api
               </h1>
               <p className="max-w-xl text-sm sm:text-base leading-relaxed text-[var(--ink-secondary)]">
-                Pilih gunung dan buka peta. Jika posisi Anda berada di dalam zona yang dipetakan,
-                SIGAP-Rute otomatis mencari jalan keluar berdasarkan data zona dan jalan yang tersedia.
+                Izinkan GPS untuk memeriksa lokasi Anda. Jika Anda berada di dalam zona yang dipetakan,
+                SIGAP-Rute otomatis mencari jalan keluar. Anda juga bisa memilih titik di peta.
               </p>
+              {gpsStatus && <p role="status" className="text-sm font-semibold">{gpsStatus}</p>}
             </div>
 
             <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3.5 pt-2">

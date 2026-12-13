@@ -1024,6 +1024,23 @@ async fn catalog_roads_load_graph_without_publishing_a_region() {
 }
 
 #[tokio::test]
+async fn gps_zone_index_includes_packs_and_catalog_without_road_downloads() {
+    let (app, state, _mock) = build_test_app_with_state().await;
+    let (status, _, index) = get_json(&app, "/bff/v1/volcanoes/zone-index").await;
+    assert_eq!(status, StatusCode::OK);
+    for code in ["MER", "IBU"] {
+        let bbox = index[code].as_array().expect("expected volcano bounds");
+        assert_eq!(bbox.len(), 4);
+        assert!(bbox[0].as_f64().unwrap() < bbox[2].as_f64().unwrap());
+        assert!(bbox[1].as_f64().unwrap() < bbox[3].as_f64().unwrap());
+    }
+    let used = state.magma.daily_quota_used().await;
+    let (_, _, second) = get_json(&app, "/bff/v1/volcanoes/zone-index").await;
+    assert_eq!(index, second);
+    assert_eq!(used, state.magma.daily_quota_used().await);
+}
+
+#[tokio::test]
 async fn catalog_hazards_reuses_var_data_without_an_evacuation_pack() {
     let (app, state, _mock) = build_test_app_with_state().await;
     let quota_before = state.magma.daily_quota_used().await;
@@ -1521,6 +1538,7 @@ async fn openapi_spec_endpoints_serve_complete_3_1_document() {
         ("/bff/v1/hazards/edge-blocks", &["get"]),
         ("/bff/v1/location/check", &["get"]),
         ("/bff/v1/volcanoes", &["get"]),
+        ("/bff/v1/volcanoes/zone-index", &["get"]),
         ("/bff/v1/volcanoes/{code}/hazards", &["get"]),
         ("/bff/v1/volcanoes/{code}/roads", &["get"]),
         ("/bff/v1/regions", &["get"]),

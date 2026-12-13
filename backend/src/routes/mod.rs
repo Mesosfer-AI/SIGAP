@@ -34,6 +34,7 @@ pub fn router(state: AppState) -> Router {
         .route("/bff/v1/hazards/edge-blocks", get(hazards::get_edge_blocks))
         .route("/bff/v1/location/check", get(hazards::check_location))
         .route("/bff/v1/volcanoes", get(volcanoes::list_volcanoes))
+        .route("/bff/v1/volcanoes/zone-index", get(volcanoes::zone_index))
         .route("/bff/v1/volcanoes/{code}/roads", get(roads::get_roads))
         .route(
             "/bff/v1/volcanoes/{code}/hazards",
