@@ -18,6 +18,7 @@ import {
 } from "./Icons";
 
 export interface LandingPageProps extends VolcanoSelectorProps {
+  catalogNotice?: string | null;
   gpsStatus?: string | null;
   updatedAt: string | null;
   theme: MapTheme;
@@ -31,6 +32,7 @@ export interface LandingPageProps extends VolcanoSelectorProps {
 
 export function LandingPage({
   gpsStatus,
+  catalogNotice,
   updatedAt,
   isOffline,
   onEnterApp,
@@ -203,6 +205,7 @@ export function LandingPage({
             </div>
 
             <VolcanoSelector fullWidth {...selectorProps} />
+            {catalogNotice && <p role="status" className="text-xs">{catalogNotice}</p>}
 
             <div className="grid grid-cols-1 min-[420px]:grid-cols-2 md:grid-cols-4 lg:grid-cols-2 gap-3">
               <div className="flex min-h-[88px] flex-col justify-between gap-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-3.5">

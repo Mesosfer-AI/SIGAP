@@ -14,6 +14,14 @@ export function validZoneIndex(index: ZoneIndex) {
     box.every(Number.isFinite) && box[0] < box[2] && box[1] < box[3]);
 }
 
+export function readZoneIndex(payload: unknown) {
+  if (!payload || typeof payload !== "object" || Array.isArray(payload)) return null;
+  const limited = "krb_only" in payload;
+  const bounds = (limited ? payload.krb_only : payload) as ZoneIndex;
+  return bounds && typeof bounds === "object" && !Array.isArray(bounds) && validZoneIndex(bounds)
+    ? { limited, bounds } : null;
+}
+
 export function freshPosition(point: GpsPoint, now: number) {
   const age = now - point.acquiredAt;
   return age >= 0 && age < GPS_ROUTE_MAX_AGE_MS &&

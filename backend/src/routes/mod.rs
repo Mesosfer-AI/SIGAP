@@ -13,6 +13,7 @@ use tower_http::{
 
 use crate::core::state::AppState;
 
+mod cameras;
 pub mod hazards;
 pub mod health;
 pub mod regions;
@@ -29,6 +30,7 @@ pub fn router(state: AppState) -> Router {
     );
 
     Router::new()
+        .route("/bff/v1/cameras/{region}/{id}", get(cameras::image))
         .route("/bff/v1/health", get(health::health_handler))
         .route("/bff/v1/hazards/snapshot", get(hazards::get_snapshot))
         .route("/bff/v1/hazards/edge-blocks", get(hazards::get_edge_blocks))

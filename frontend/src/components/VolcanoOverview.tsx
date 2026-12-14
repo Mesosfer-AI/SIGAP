@@ -51,7 +51,7 @@ export function VolcanoOverview({ volcano, fetchedAt, cached, onRefresh, loading
           </p>
         )}
         <p className="text-xs text-[var(--ink-secondary)]">
-          {cached ? "Salinan katalog MAGMA" : "Katalog MAGMA PVMBG"} · {formatTimestampId(fetchedAt)}
+          {fetchedAt || volcano.activity_level !== null ? <>{cached ? "Salinan katalog MAGMA" : "Katalog MAGMA PVMBG"} · {formatTimestampId(fetchedAt)}</> : "Data katalog terkini belum tersedia"}
         </p>
         {error && <p role="status" className="text-xs">Pembaruan katalog belum tersedia.</p>}
         <button type="button" onClick={onRefresh} disabled={isOffline || refreshing}

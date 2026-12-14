@@ -48,7 +48,7 @@ const AREA_CACHE_TTL_SECS: u64 = 3_600;
 const PRESS_RELEASE_CACHE_TTL_SECS: u64 = 3_600;
 const CAP_DETAIL_CACHE_TTL_SECS: u64 = 3_600;
 const CAP_FEED_PATH: &str = "/api/public/cap/feed";
-const CAP_FEED_RETRY_DELAY: StdDuration = StdDuration::from_millis(500);
+const CAP_FEED_RETRY_DELAY: StdDuration = StdDuration::from_secs(3);
 const MY_LOCATION_CACHE_TTL_SECS: u64 = 300;
 const WMS_CACHE_TTL_SECS: u64 = 3_600;
 const STALE_CACHE_TTL_SECS: u64 = 86_400;
@@ -158,14 +158,28 @@ impl MagmaClient {
             "/api/v2/volcano/list",
             &[],
             |value| {
+                let volcanoes = parse_volcano_list(value)?;
+                if volcanoes.is_empty()
+                    || volcanoes
+                        .iter()
+                        .any(|v| v.ga_code.trim().is_empty() || v.ga_nama_gapi.trim().is_empty())
+                {
+                    return Err(AppError::Upstream("Invalid MAGMA catalog".into()));
+                }
                 Ok(CachedVolcanoList::Recorded {
-                    volcanoes: parse_volcano_list(value)?,
+                    volcanoes,
                     fetched_at: Timestamp::now(),
                 })
             },
         )
         .await
         .map(CachedVolcanoList::into_parts)
+    }
+
+    pub(crate) async fn saved_catalog(&self) -> Option<(Option<Timestamp>, Vec<VolcanoItem>)> {
+        self.read_cached_json::<CachedVolcanoList>(&stale_cache_key(VOLCANO_LIST_CACHE_KEY))
+            .await
+            .map(CachedVolcanoList::into_parts)
     }
 
     pub async fn fetch_var_list(&self) -> AppResult<Vec<VarItem>> {

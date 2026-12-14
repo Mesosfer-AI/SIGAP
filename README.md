@@ -29,10 +29,16 @@ Relawan dapat mengusulkan pos dan melaporkan hambatan jalan. Operator meninjau l
 
 | Fitur | Ketersediaan |
 | --- | --- |
-| Status gunung api | Mengikuti katalog MAGMA. Backend menyimpan respons sementara. Perhatikan waktu pembaruan saat layanan sumber terganggu. |
+| Status gunung api | Backend menyimpan katalog MAGMA di PostgreSQL. Ketika layanan terganggu, aplikasi menampilkan salinan terakhir tanpa level aktivitas. Jika belum ada salinan, daftar berasal dari peta KRB bawaan. |
 | Zona bahaya | Peta KRB tersimpan dalam proyek. Rekomendasi aktivitas diperbarui dari MAGMA. Ketersediaan kedua lapisan berbeda untuk tiap gunung. |
 | Pencarian jalan keluar | Memerlukan batas zona, titik awal yang cukup dekat dengan jalan, dan jaringan jalan yang terhubung ke luar zona. Untuk gunung tanpa graf lokal, backend dapat meminta data jalan di sekitar puncak melalui Overpass. |
 | Navigasi offline | Paket bawaan dapat dibuat untuk Merapi dan Semeru. Pengguna perlu mengunduh paket saat masih terhubung ke internet. |
+
+### Saat MAGMA tidak tersedia
+
+GPS tetap diperiksa terhadap poligon KRB yang tersedia. Ketika hanya KRB yang tersedia, aplikasi menunda rute otomatis dan menandai cakupan terbatas. Di perangkat tanpa koneksi, cakupan bergantung pada paket dan peta yang telah tersimpan. Backend memperbarui katalog pada sinkronisasi berkala setelah akses pulih.
+
+Semua permintaan API MAGMA melalui backend. Simpan kredensial dalam variabel lingkungan backend. Setiap percobaan login memakai jatah satu jam per `app_id`. Semua instans yang memakai kredensial sama perlu berbagi PostgreSQL agar batas ini berlaku bersama. Backend menggunakan kembali token sesuai `expired_at`, menyimpan respons dalam cache, dan membatasi interval polling minimal tiga detik.
 
 ## Jalankan dengan Docker
 

@@ -10,7 +10,7 @@ use tokio::sync::RwLock;
 use uuid::Uuid;
 
 use crate::core::error::{AppError, AppResult};
-use crate::models::magma::StoredToken;
+use crate::models::magma::{StoredToken, VolcanoItem};
 use crate::models::report::{
     CreateReportRequest, ReportCategory, VOLUNTEER_SOURCE_BADGE, VolunteerReport,
     source_badge_for_status,
@@ -37,6 +37,7 @@ enum StoreBackend {
 
 #[derive(Default)]
 struct MemoryDb {
+    catalog: Option<(Timestamp, Vec<VolcanoItem>)>,
     login_windows: HashMap<String, Timestamp>,
     tokens: HashMap<String, StoredToken>,
     snapshots: HashMap<String, UnifiedHazardSnapshot>,
@@ -58,6 +59,54 @@ impl fmt::Debug for PgStore {
 // timestamptz casts and read ISO timestamps via PostgreSQL JSON. Keep
 // comparisons, indexes, and sorting on the original timestamptz columns.
 impl PgStore {
+    pub async fn save_catalog(&self, at: Timestamp, items: &[VolcanoItem]) -> AppResult<()> {
+        if items.is_empty()
+            || items
+                .iter()
+                .any(|v| v.ga_code.trim().is_empty() || v.ga_nama_gapi.trim().is_empty())
+        {
+            return Err(AppError::Upstream("Invalid MAGMA catalog".into()));
+        }
+        match &self.backend {
+            StoreBackend::Postgres(pool) => {
+                sqlx::query("INSERT INTO magma_catalog (singleton, fetched_at, volcanoes)
+                    VALUES (true, $1::text::timestamptz, $2)
+                    ON CONFLICT (singleton) DO UPDATE SET fetched_at = EXCLUDED.fetched_at,
+                    volcanoes = EXCLUDED.volcanoes WHERE magma_catalog.fetched_at < EXCLUDED.fetched_at")
+                    .bind(at.to_string()).bind(sqlx::types::Json(items)).execute(pool).await
+                    .map_err(|e| storage_err("save MAGMA catalog", e))?;
+            }
+            StoreBackend::Memory(mem) => {
+                let mut db = mem.write().await;
+                if db.catalog.as_ref().is_none_or(|(old, _)| *old < at) {
+                    db.catalog = Some((at, items.to_vec()));
+                }
+            }
+        }
+        Ok(())
+    }
+
+    pub async fn load_catalog(&self) -> AppResult<Option<(Timestamp, Vec<VolcanoItem>)>> {
+        match &self.backend {
+            StoreBackend::Postgres(pool) => {
+                let row = sqlx::query_as::<
+                    _,
+                    (
+                        sqlx::types::Json<Timestamp>,
+                        sqlx::types::Json<Vec<VolcanoItem>>,
+                    ),
+                >(
+                    "SELECT to_jsonb(fetched_at), volcanoes FROM magma_catalog WHERE singleton",
+                )
+                .fetch_optional(pool)
+                .await
+                .map_err(|e| storage_err("load MAGMA catalog", e))?;
+                Ok(row.map(|(at, items)| (at.0, items.0)))
+            }
+            StoreBackend::Memory(mem) => Ok(mem.read().await.catalog.clone()),
+        }
+    }
+
     pub async fn login_wait_secs(&self, app_id: &str) -> AppResult<u64> {
         match &self.backend {
             StoreBackend::Postgres(pool) => {

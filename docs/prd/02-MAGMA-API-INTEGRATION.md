@@ -9,7 +9,7 @@ Dokumen ini memetakan secara presisi seluruh endpoint dari koleksi resmi **MAGMA
 PWA pengguna **tidak boleh** memanggil endpoint `/api/login/stakeholder` atau `/api/v2/**` secara langsung dari browser karena empat alasan teknis nyata dari spesifikasi MAGMA API:
 
 1. **Keamanan Kredensial:** Endpoint login membutuhkan `app_id` dan `secret_key` milik tim/institusi. Menaruhnya di kode JavaScript klien berarti membocorkan kredensial publik.
-2. **Batas Login Sangat Ketat:** `POST /api/login/stakeholder` hanya mengizinkan **1 login sukses per jam** (dan maksimal 10 gagal/jam) per `app_id`. Jika 50 pengguna atau sesi browser me-refresh halaman dan memanggil login, seluruh tim langsung terkena blokir HTTP `429`.
+2. **Batas login** berlaku untuk setiap `app_id`. MAGMA mengizinkan **1 permintaan login per jam**, termasuk percobaan yang gagal. Token yang diterbitkan berlaku hingga **7 jam**. BFF menggunakan kembali token saat pengguna memuat ulang halaman.
 3. **Batas Kuota Harian `/api/v2/**`:** Seluruh endpoint `/api/v2/**` berbagi kuota **60 request/menit** dan **5.000 request/hari** per `app_id` (reset pada `00:00 UTC` / `07:00 WIB`).
 4. **Kebutuhan Pra-Pemrosesan Geometri & CORS:** Data MAGMA perlu digabungkan, di-parse (seperti angka radius pada teks rekomendasi VAR/VEN dan arah angin pada VONA), serta dikompilasi menjadi satu payload **Unified Hazard Snapshot** yang ringan untuk diunduh dan disimpan di **IndexedDB** browser.
 
@@ -24,7 +24,7 @@ PWA pengguna **tidak boleh** memanggil endpoint `/api/login/stakeholder` atau `/
 
 | Kelompok Endpoint | Skema Auth | Batas Rate Limit Resmi | Perlakuan di SIGAP-Rute |
 | :--- | :--- | :--- | :--- |
-| `POST /api/login/stakeholder` | Query `app_id` & `secret_key` | **1 sukses/jam**, **10 gagal/jam** per `app_id` | Dipanggil **hanya oleh BFF** saat startup atau saat token expired/401. Token disimpan aman di server (berlaku sesuai `expired_at` langganan `app_id`). |
+| `POST /api/login/stakeholder` | Query `app_id` & `secret_key` | **1 permintaan/jam** per `app_id` | BFF memakai kembali token hingga 5 menit sebelum `expired_at` atau hingga API menolaknya dengan HTTP 401. Batas login tetap berlaku saat memperbarui token. |
 | `/api/v2/**` (Geohazard API) | `Authorization: Bearer {token}` | **60 req/menit**, **5.000 req/hari** per `app_id` (reset 00:00 UTC) | Dipanggil terjadwal oleh BFF Scheduler dengan Cache TTL (`5–60 menit` tergantung volatilitas data). |
 | `/api/public/cap/*` (CAP XML) | **Tanpa Auth (`noauth`)** | Tidak memotong kuota `/api/v2` | Digunakan untuk deteksi perubahan cepat (*lightweight trigger*) VONA & VEN terbaru. |
 | `/api/public/geohazard/my-location` | **Tanpa Auth (`noauth`)** | **60 req/detik per IP** (`lat: -11.5..6.5`, `lng: 94.5..141.5`) | Boleh dipanggil BFF untuk pra-validasi daftar TES, atau langsung oleh PWA saat online untuk cek posisi GPS warga (dengan debounce). |
@@ -226,7 +226,7 @@ PWA mengunduh satu payload ringkas ini dari BFF (`GET /bff/v1/hazards/snapshot?r
 
 | Skenario Error | Penyebab | Penanganan Wajib di BFF & PWA |
 | :--- | :--- | :--- |
-| **HTTP `429` pada `POST /api/login/stakeholder`** | Melebihi 1 login sukses/jam atau 10 gagal/jam | BFF menyimpan token persisten di disk/Redis. Jika terkena `429`, **baca header `Retry-After`** dan jadwalkan backoff — dilarang looping retry. |
+| **HTTP `429` pada `POST /api/login/stakeholder`** | Batas 1 permintaan login per jam | BFF menyimpan token di PostgreSQL dan Redis. Tunggu hingga batas satu jam dan masa tunggu `Retry-After` berakhir sebelum mencoba lagi. |
 | **HTTP `429` pada `/api/v2/**`** | Melebihi 60 req/menit atau 5.000 req/hari | BFF melayani seluruh PWA dari **stale cache** terakhir sambil menunda polling hingga `Retry-After` detik berlalu; tampilkan timestamp data terakhir di UI. |
 | **HTTP `401` pada `/api/v2/**`** | Token dicabut atau expired | BFF memicu async single-flight lock (`tokio::sync::Mutex`) untuk memanggil `/api/login/stakeholder` sekali saja, lalu mengulang request yang gagal. |
 | **HTTP `400` pada `/api/public/geohazard/my-location`** | Koordinat di luar wilayah Indonesia (`lat: -11.5..6.5`, `lng: 94.5..141.5`) | Validasi bounding box Indonesia di klien/BFF sebelum memanggil endpoint; bila user menguji di luar Indonesia, tampilkan status informatif tanpa crash. |

@@ -1,10 +1,10 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { getMeta, setMeta } from "../db/database";
 import type { OfficialKrbZones, VolcanoCatalog, VolcanoCatalogHazards } from "../types/models";
 import { fetchJsonWithTimeout } from "./bffClient";
 
 const CATALOG_KEY = "magma-volcano-catalog-v1";
-const CATALOG_KRB_KEY = "pvmbg-catalog-krb-v1";
+export const CATALOG_KRB_KEY = "pvmbg-catalog-krb-v1";
 
 interface VolcanoHazardRequest {
   code: string;
@@ -92,12 +92,12 @@ export function useVolcanoCatalog(isOffline: boolean, selectedCode: string | nul
       try {
         const saved = await getMeta<VolcanoCatalog>(CATALOG_KEY).catch(() => null);
         if (request.signal.aborted) return;
-        if (saved) setCatalog(saved);
+        if (saved) setCatalog({ ...saved, source: saved.source === "krb" ? "krb" : "saved" });
         if (isOffline) return;
 
         const fresh = await fetchJsonWithTimeout<VolcanoCatalog>(
           "/bff/v1/volcanoes",
-          { signal: request.signal },
+          { signal: request.signal, cache: "no-store" },
           10_000,
         );
         if (request.signal.aborted) return;
@@ -121,5 +121,8 @@ export function useVolcanoCatalog(isOffline: boolean, selectedCode: string | nul
     return () => request.abort();
   }, [isOffline, refreshCount]);
 
-  return { catalog, hazards, loading, error, refresh: () => setRefreshCount((count) => count + 1) };
+  const displayCatalog = useMemo(() => catalog?.source === "saved" ? {
+    ...catalog, volcanoes: catalog.volcanoes.map(v => ({ ...v, activity_level: null, has_vona: false })),
+  } : catalog, [catalog]);
+  return { catalog: displayCatalog, hazards, loading, error, refresh: () => setRefreshCount((count) => count + 1) };
 }

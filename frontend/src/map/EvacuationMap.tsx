@@ -816,6 +816,7 @@ export function EvacuationMap({
       return;
     }
     summitMarkerRef.current?.remove();
+    if (overviewOnly && !summitName) return;
 
     const el = document.createElement("div");
     el.className = "pointer-events-none select-none";
@@ -843,7 +844,7 @@ export function EvacuationMap({
     summitMarkerRef.current = new Marker({ element: el, anchor: "bottom" })
       .setLngLat([region.center_lng, region.center_lat])
       .addTo(map);
-  }, [region, summitName, volcanoSummary]);
+  }, [region, summitName, volcanoSummary, overviewOnly]);
 
   useEffect(() => {
     const map = mapRef.current;

@@ -46,7 +46,7 @@ pub fn spawn_background_poller(state: AppState) -> JoinHandle<()> {
 }
 
 fn effective_poll_secs(configured_secs: u64) -> u64 {
-    let base = configured_secs.max(1);
+    let base = configured_secs.max(3);
     if base >= HEADROOM_MIN_POLL_SECS {
         base.saturating_add(CACHE_TTL_HEADROOM_SECS)
     } else {
@@ -122,12 +122,44 @@ mod tests {
 
     #[test]
     fn effective_poll_secs_adds_headroom_only_for_production_intervals() {
-        assert_eq!(effective_poll_secs(0), 1);
-        assert_eq!(effective_poll_secs(1), 1);
+        assert_eq!(effective_poll_secs(0), 3);
+        assert_eq!(effective_poll_secs(1), 3);
+        assert_eq!(effective_poll_secs(2), 3);
         assert_eq!(effective_poll_secs(9), 9);
         assert_eq!(effective_poll_secs(10), 15);
         assert_eq!(effective_poll_secs(90), 95);
         assert_eq!(effective_poll_secs(300), 305);
+    }
+
+    #[tokio::test]
+    async fn scheduled_sync_replaces_saved_catalog_after_outage() {
+        let (_mock, cfg) = crate::magma::test_mock::spawn_mock_magma().await;
+        let state = AppState::for_tests(cfg).unwrap();
+        let old = Timestamp::UNIX_EPOCH;
+        state
+            .pg
+            .save_catalog(
+                old,
+                &[crate::models::magma::VolcanoItem {
+                    ga_code: "MER".into(),
+                    ga_nama_gapi: "Merapi".into(),
+                    ..Default::default()
+                }],
+            )
+            .await
+            .unwrap();
+        state
+            .cache
+            .set_backoff_until("v2", Timestamp::now() + Duration::from_secs(300))
+            .await
+            .unwrap();
+        assert!(!run_full_sync(&state, "scheduled").await);
+        assert_eq!(state.pg.load_catalog().await.unwrap().unwrap().0, old);
+        state.cache.set_backoff_until("v2", old).await.unwrap();
+        assert!(run_full_sync(&state, "scheduled").await);
+        let (at, rows) = state.pg.load_catalog().await.unwrap().unwrap();
+        assert!(at > old);
+        assert!(rows.iter().any(|v| v.ga_code == "SMR"));
     }
 
     #[tokio::test]

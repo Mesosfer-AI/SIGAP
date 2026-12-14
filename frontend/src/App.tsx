@@ -207,8 +207,17 @@ export function App() {
   const catalogVolcano = volcanoCatalog.catalog?.volcanoes.find((item) => item.code === catalogVolcanoCode);
   const catalogKrb = volcanoCatalog.hazards.officialKrbZones;
   const catalogRecommendations = volcanoCatalog.hazards.response?.hazard_polygons;
-  const catalogLat = catalogVolcano?.latitude;
-  const catalogLng = catalogVolcano?.longitude;
+  const catalogNotice = volcanoCatalog.catalog?.source === "krb"
+    ? "Daftar dari peta KRB PVMBG. Katalog MAGMA belum tersedia."
+    : volcanoCatalog.catalog?.source === "saved"
+      ? "Katalog MAGMA tersimpan. Status aktivitas belum diperbarui." : null;
+  const hasSummit = catalogVolcano?.latitude != null && catalogVolcano.longitude != null;
+  // Frame the KRB polygons without labeling their first vertex as a summit.
+  const shape = catalogKrb?.features[0]?.geometry;
+  const anchor = shape?.type === "Polygon" ? shape.coordinates[0]?.[0]
+    : shape?.type === "MultiPolygon" ? shape.coordinates[0]?.[0]?.[0] : undefined;
+  const catalogLat = hasSummit ? catalogVolcano.latitude : anchor?.[1];
+  const catalogLng = hasSummit ? catalogVolcano.longitude : anchor?.[0];
   const catalogMapRegion = useMemo(() => {
     if (!catalogVolcano || catalogLat == null || catalogLng == null ||
       !Number.isFinite(catalogLat) || !Number.isFinite(catalogLng)) return null;
@@ -319,11 +328,11 @@ export function App() {
   const gpsZone = useGpsZone(autoGps ? userLocation : null, regions, isOffline);
   const detectedCode = gpsZone?.code;
   const matchedRegion = regions.find((r) => r.volcano_code === detectedCode);
-  const gpsMatchesRegion = matchedRegion?.region_id === selectedRegionId;
+  const gpsMatchesRegion = !gpsZone?.limited && matchedRegion?.region_id === selectedRegionId;
   const catalogExit = useCatalogExit(
     showLanding ? undefined : catalogVolcano,
     volcanoCatalog.hazards,
-    manualLocationPicking || gpsSearching || (autoGps && detectedCode !== catalogVolcano?.code)
+    manualLocationPicking || gpsSearching || (autoGps && (gpsZone?.limited || detectedCode !== catalogVolcano?.code))
       ? null : userLocation,
     isOffline,
   );
@@ -1095,13 +1104,13 @@ export function App() {
   useEffect(() => {
     if (!detectedCode || !autoGps || (showLanding && !openOnDetection.current)) return;
     if (matchedRegion) {
-      if (!gpsMatchesRegion || catalogVolcanoCode) selectRegion(matchedRegion.region_id);
+      if (selectedRegionId !== matchedRegion.region_id || catalogVolcanoCode) selectRegion(matchedRegion.region_id);
     } else if (volcanoCatalog.catalog?.volcanoes.some((v) => v.code === detectedCode)) {
       setCatalogVolcanoCode(detectedCode);
     } else return;
     openOnDetection.current = false;
     setShowLanding(false);
-  }, [autoGps, detectedCode, matchedRegion, gpsMatchesRegion, catalogVolcanoCode, volcanoCatalog.catalog, showLanding]);
+  }, [autoGps, detectedCode, matchedRegion, selectedRegionId, catalogVolcanoCode, volcanoCatalog.catalog, showLanding]);
 
   const handleUseGps = useCallback(() => {
     attemptedGpsRef.current = true;
@@ -1534,6 +1543,7 @@ export function App() {
       <LandingPage
         autoGps={centerMapOnDevice && !detectedCode && userLocation?.source !== "manual"}
         onAutoGps={resumeAutoGps}
+        catalogNotice={catalogNotice}
         gpsStatus={gpsSearching ? "Mencari lokasi GPS…" : gpsError ?? gpsZone?.message}
         updatedAt={catalogVolcano ? volcanoCatalog.catalog?.fetched_at ?? null : snapshot?.generated_at ?? null}
         theme={theme}
@@ -1589,6 +1599,7 @@ export function App() {
       )}
       <HazardCredit catalog={!!catalogVolcano}
         updatedAt={catalogVolcano ? volcanoCatalog.catalog?.fetched_at ?? null : snapshot?.generated_at ?? null} />
+      {catalogNotice && <p role="status" className="px-3 py-1 text-center text-xs">{catalogNotice}</p>}
       {gpsZone && <p role="status" className="shrink-0 px-3 py-1 text-center text-xs font-semibold">
         {gpsZone.message}
       </p>}
@@ -1665,7 +1676,7 @@ export function App() {
             <EvacuationMap
               key="catalog-overview"
               region={catalogMapRegion}
-              summitName={catalogVolcano.name}
+              summitName={hasSummit ? catalogVolcano.name : undefined}
               overviewOnly
               centerOnFirstLocation={autoGps}
               overviewZonesLoading={volcanoCatalog.hazards.loading}
@@ -1888,7 +1899,7 @@ export function App() {
             {catalogVolcano && <VolcanoOverview
               volcano={catalogVolcano}
               fetchedAt={volcanoCatalog.catalog?.fetched_at ?? null}
-              cached={isOffline || Boolean(volcanoCatalog.error)}
+              cached={isOffline || Boolean(catalogNotice || volcanoCatalog.error)}
               onRefresh={volcanoCatalog.refresh}
               loading={volcanoCatalog.loading}
               error={volcanoCatalog.error}

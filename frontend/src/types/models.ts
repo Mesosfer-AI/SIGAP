@@ -203,6 +203,7 @@ export interface VolcanoCatalogItem {
 }
 
 export interface VolcanoCatalog {
+  source?: "magma" | "saved" | "krb";
   fetched_at: string | null;
   volcanoes: VolcanoCatalogItem[];
 }

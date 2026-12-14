@@ -1,8 +1,16 @@
 import { expect, test } from "bun:test";
 import { GPS_ROUTE_MAX_AGE_MS } from "../routing/evacuationOrigin";
-import { candidateCodes, detectGpsZone, validZoneIndex } from "../routing/gpsZone";
+import { candidateCodes, detectGpsZone, readZoneIndex, validZoneIndex } from "../routing/gpsZone";
 import { parseActiveHazards } from "../routing/geometry";
 import { FALLBACK_REGIONS } from "../api/bffClient";
+
+test("KRB-only bounds are distinct from full coverage and reject malformed data", () => {
+  const bounds = { BRO: [112, -8, 113, -7] };
+  expect(readZoneIndex({ krb_only: bounds })).toEqual({ bounds, limited: true });
+  expect(readZoneIndex(bounds)).toEqual({ bounds, limited: false });
+  expect(readZoneIndex({ krb_only: {} })).toBeNull();
+  expect(readZoneIndex(null)).toBeNull();
+});
 
 const now = 1000000;
 const point = { lat: -7.94, lng: 112.95, acquiredAt: now };

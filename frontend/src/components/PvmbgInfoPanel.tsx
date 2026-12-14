@@ -26,9 +26,11 @@ export interface PvmbgInfoPanelProps {
 
 function CctvCard({
   camera,
+  regionId,
   isOffline,
 }: {
   camera: VisualCameraSummary;
+  regionId: string;
   isOffline: boolean;
 }) {
   const [imgFailed, setImgFailed] = useState(false);
@@ -59,7 +61,7 @@ function CctvCard({
       {!isInactive && !isOffline && !imgFailed && camera.image_url ? (
         <div className="overflow-hidden rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)]">
           <img
-            src={camera.image_url}
+            src={`/bff/v1/cameras/${encodeURIComponent(regionId)}/${encodeURIComponent(camera.id)}?at=${encodeURIComponent(camera.captured_at ?? "")}`}
             alt={`Tangkapan CCTV visual ${camera.station} (${camera.volcano_name})`}
             width={640}
             height={360}
@@ -427,6 +429,7 @@ export function PvmbgInfoPanel({
               <CctvCard
                 key={`${cam.id}-${cam.image_url ?? "none"}`}
                 camera={cam}
+                regionId={snapshot.region_id}
                 isOffline={isOffline}
               />
             ))

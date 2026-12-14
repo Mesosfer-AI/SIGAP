@@ -426,6 +426,10 @@ impl TokenManager {
                 tracing::warn!(
                     status = status.as_u16(),
                     response_format = login_response_format(response.headers()),
+                    endpoint_changed = response.url().as_str().split('?').next() != Some(url.as_str()),
+                    proxy_header = response.headers().contains_key("via"),
+                    cf_ray_present = response.headers().contains_key("cf-ray"),
+                    request_id_present = response.headers().contains_key("x-request-id"),
                     challenge = response.headers().get("cf-mitigated").is_some_and(|v| v == "challenge"),
                     backoff_until = %backoff_until,
                     "MAGMA login denied; invalidated cached token and stored backoff"

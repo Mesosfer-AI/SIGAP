@@ -12,7 +12,7 @@ use crate::hazard::snapshot::{
     SnapshotInputs, build_snapshot_for_region, find_region_in_dir, supported_regions_in_dir,
 };
 use crate::magma::client::{MagmaClient, with_fresh_magma};
-use crate::models::magma::{CapAlertDetail, CapFeedEntry};
+use crate::models::magma::{CapAlertDetail, CapFeedEntry, VolcanoItem};
 use crate::models::region::RegionDefinition;
 use crate::models::snapshot::UnifiedHazardSnapshot;
 use crate::storage::postgres::PgStore;
@@ -31,6 +31,7 @@ pub struct AppState {
     pub last_sync_at: Arc<RwLock<Option<Timestamp>>>,
     pub last_cap_updated: Arc<RwLock<Option<String>>>,
     sync_lock: Arc<Mutex<()>>,
+    catalog_saved_at: Arc<Mutex<Option<Timestamp>>>,
     snapshot_sources_current: Arc<AtomicBool>,
 }
 
@@ -68,6 +69,7 @@ impl AppState {
             last_sync_at: Arc::new(RwLock::new(None)),
             last_cap_updated: Arc::new(RwLock::new(None)),
             sync_lock: Arc::new(Mutex::new(())),
+            catalog_saved_at: Arc::new(Mutex::new(None)),
             snapshot_sources_current: Arc::new(AtomicBool::new(false)),
         })
     }
@@ -92,6 +94,26 @@ impl AppState {
                 < SNAPSHOT_CACHE_TTL_SECS as i64
     }
 
+    pub(crate) async fn current_catalog(&self) -> AppResult<(Option<Timestamp>, Vec<VolcanoItem>)> {
+        let (at, items) = with_fresh_magma(self.magma.fetch_volcano_catalog()).await?;
+        if !items
+            .iter()
+            .any(|v| !v.ga_code.trim().is_empty() && !v.ga_nama_gapi.trim().is_empty())
+        {
+            return Err(AppError::Upstream("MAGMA catalog empty".into()));
+        }
+        if let Some(at) = at {
+            let mut saved = self.catalog_saved_at.lock().await;
+            if saved.is_none_or(|prev| prev < at) {
+                match self.pg.save_catalog(at, &items).await {
+                    Ok(()) => *saved = Some(at),
+                    Err(error) => tracing::warn!(%error, "failed to persist MAGMA catalog"),
+                }
+            }
+        }
+        Ok((at, items))
+    }
+
     async fn sync_from_magma(&self) -> AppResult<usize> {
         let (
             volcanoes_res,
@@ -103,7 +125,7 @@ impl AppState {
             press_releases_res,
             cap_feed_res,
         ) = tokio::join!(
-            self.magma.fetch_volcano_list(),
+            self.current_catalog(),
             self.magma.fetch_var_list(),
             self.magma.fetch_ven_list(),
             self.magma.fetch_vona_list(),
@@ -113,7 +135,7 @@ impl AppState {
             self.magma.fetch_cap_feed(),
         );
 
-        let volcanoes = volcanoes_res?;
+        let (_, volcanoes) = volcanoes_res?;
         let vars = vars_res?;
 
         let vens = vens_res?;

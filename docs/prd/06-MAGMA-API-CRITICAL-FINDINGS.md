@@ -10,7 +10,7 @@ Seluruh temuan di bawah wajib menjadi rujukan **Backend/BFF Engineer**, **GIS/Ro
 
 | ID | Risiko | Temuan Utama | Endpoint Terdampak | Mitigasi Wajib |
 | :---: | :---: | :--- | :--- | :--- |
-| `CF-01` | **CRITICAL** | Limit **1 login sukses/jam**, **10 gagal/jam**, serta kuota **60 req/menit & 5.000 req/hari** untuk `/api/v2/**`. | `/api/login/stakeholder`, `/api/v2/**` | Wajib server-side **BFF + Token Persisten + Cache TTL**; gunakan `/api/public/cap/feed` sebagai pemicu hemat kuota. |
+| `CF-01` | **CRITICAL** | Batas **1 permintaan login/jam**, token aktif hingga **7 jam**, serta kuota **60 req/menit & 5.000 req/hari** untuk `/api/v2/**`. | `/api/login/stakeholder`, `/api/v2/**` | BFF menyimpan token secara persisten dan menggunakan `/api/public/cap/feed` sebagai pemicu hemat kuota. |
 | `CF-02` | **CRITICAL** | **Bug formula konsisten** pada `vch_summit` & `vch_asl` pada JSON VONA (nilai tinggi kolom di atas puncak masuk ke `vch_asl`, sedangkan `vch_summit` berisi `elevation - height`). | `/api/v2/volcano/vona`, `/api/v2/volcano/vona/latest` | Dilarang pakai mentah! Cross-check dengan `/api/public/cap/vona/:noticeNumber` (`ash_height_m`) atau regex dari `description`. |
 | `CF-03` | **CRITICAL** | Tidak ada poligon GeoJSON siap-pakai untuk pemblokiran jalan; hanya ada titik, teks rekomendasi, lingkaran CAP, raster WMS, & lookup titik. | Semua endpoint geohazard | Bangun **Hazard Geometry Engine** di BFF (regex radius + sektor VAR/VEN, kerucut VONA, buffer longsor) di atas graf jalan **OSM**. |
 | `CF-04` | **CRITICAL** | `volcano_advisory` (`indga: 0`) adalah pemodelan provisional (lahar/rombakan), **bukan** zona KRB resmi (`volcano.indga: 1–3`). | `/api/public/geohazard/my-location` | Tampilkan `volcano_advisory.remark` apa adanya (*disclaimer* survei deliniasi) dan **dilarang melabelinya sebagai tingkat KRB**. |
@@ -29,7 +29,7 @@ Seluruh temuan di bawah wajib menjadi rujukan **Backend/BFF Engineer**, **GIS/Ro
 
 ### `CF-01` (`CRITICAL`) — Batasan Ketat Login & Kuota `/api/v2/**`
 - **Fakta dari Dokumentasi Resmi:**
-  - `POST /api/login/stakeholder` membatasi **1 login sukses per jam** dan **10 percobaan gagal per jam** per `app_id`. Jika melampaui batas, server mengembalikan HTTP `429` dengan header `Retry-After` (dalam detik, contoh `3599`) dan pesan `"Login limit reached; reuse your existing token"`.
+  - `POST /api/login/stakeholder` membatasi **1 permintaan login per jam** per `app_id`, termasuk jika login gagal. Gunakan kembali token selama masih berlaku sesuai `expired_at` (hingga 7 jam). Jika menerima HTTP `429`, patuhi juga waktu tunggu `Retry-After`.
   - Token Bearer berlaku penuh hingga akhir hari `expired_at` (tepat `00:00 UTC` / `07:00 WIB` keesokan harinya), bukan TTL singkat per jam. Pencabutan/penonaktifan `app_id` berakibat HTTP `401` atau `403`.
   - Seluruh endpoint `/api/v2/**` berbagi kuota **60 request/menit** dan **5.000 request/hari** per `app_id` (reset `00:00 UTC` / `07:00 WIB`). Melebihi kuota memicu `429` dengan header `Retry-After` dan `X-RateLimit-Limit`.
   - Endpoint `/api/public/cap/*` (mis. CAP VONA notice di-cache publik 6 jam) dan `/api/public/geohazard/*` (`my-location` 60 req/detik per IP) **tidak memotong kuota `/api/v2/**`**.

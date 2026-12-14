@@ -14,7 +14,7 @@ use utoipa::ToSchema;
 use crate::core::error::{AppError, AppResult, ErrorResponse};
 use crate::core::state::AppState;
 use crate::hazard::geometry::is_in_indonesia_bbox;
-use crate::hazard::krb::catalog_krb_zones;
+use crate::hazard::krb::{CATALOG_KRB, catalog_krb_zones};
 use crate::hazard::parser::extract_volcano_zones;
 use crate::hazard::snapshot::{
     collect_recommendations, feature_collection_value, recommendation_zone_features,
@@ -40,6 +40,7 @@ pub struct VolcanoCatalogItem {
 
 #[derive(Serialize, ToSchema)]
 pub struct VolcanoCatalog {
+    source: &'static str,
     /// Time the BFF received this list from MAGMA. Legacy cached lists have no timestamp.
     #[schema(value_type = Option<String>, format = DateTime)]
     fetched_at: Option<Timestamp>,
@@ -87,27 +88,106 @@ fn extend_bounds(bounds: &mut Option<[f64; 4]>, coords: &Value) {
 
 type Bounds = BTreeMap<String, [f64; 4]>;
 
+struct Catalog {
+    failure: Option<AppError>,
+    at: Option<Timestamp>,
+    items: Vec<VolcanoItem>,
+    source: &'static str,
+}
+
+// Only for display and KRB lookup. Never supply cached activity to live snapshot sync.
+async fn available_catalog(state: &AppState) -> Catalog {
+    let failure = match state.current_catalog().await {
+        Ok((at, items)) => {
+            return Catalog {
+                at,
+                items,
+                source: "magma",
+                failure: None,
+            };
+        }
+        Err(error) => Some(error),
+    };
+    let mut saved = state.pg.load_catalog().await.unwrap_or_else(|error| {
+        tracing::warn!(%error, "could not read saved MAGMA catalog");
+        None
+    });
+    // Import an existing Redis copy on the first deployment during an outage.
+    if let Some((Some(at), items)) = state.magma.saved_catalog().await
+        && saved.as_ref().is_none_or(|(old, _)| *old < at)
+        && !items.is_empty()
+        && items
+            .iter()
+            .all(|v| !v.ga_code.trim().is_empty() && !v.ga_nama_gapi.trim().is_empty())
+    {
+        if let Err(error) = state.pg.save_catalog(at, &items).await {
+            tracing::warn!(%error, "could not import saved MAGMA catalog");
+        }
+        saved = Some((at, items));
+    }
+    if let Some((at, mut items)) = saved {
+        for item in &mut items {
+            item.ga_status = 0;
+            item.has_vona = false;
+        }
+        return Catalog {
+            at: Some(at),
+            items,
+            source: "saved",
+            failure,
+        };
+    }
+    let items = CATALOG_KRB
+        .iter()
+        .map(|&(code, name, _)| (code, name))
+        .chain([("MER", "Merapi"), ("SMR", "Semeru")])
+        .map(|(code, name)| VolcanoItem {
+            ga_code: code.into(),
+            ga_nama_gapi: name.into(),
+            ..Default::default()
+        })
+        .collect();
+    Catalog {
+        at: None,
+        items,
+        source: "krb",
+        failure,
+    }
+}
+
+// The wrapped fallback cannot be mistaken for full coverage by older clients.
+#[derive(serde::Deserialize, Serialize)]
+#[serde(untagged)]
+pub enum ZoneIndex {
+    Krb { krb_only: Bounds },
+    Current(Bounds),
+}
+
 #[utoipa::path(get, path="/bff/v1/volcanoes/zone-index", tag="Geohazards & Location",
-    responses((status=200, description="KRB and recommendation envelopes by volcano code, west/south/east/north",body=Object),
+    responses((status=200, description="Bounds by code, west/south/east/north. Limited coverage is wrapped in krb_only and cannot authorize automatic routing.",body=Object),
               (status=502,description="Zone index unavailable",body=ErrorResponse)))]
-pub async fn zone_index(State(state): State<AppState>) -> AppResult<Json<Bounds>> {
-    const KEY: &str = "sigap:volcano:bounds:v1";
-    if let Ok(Some(bounds)) = state.cache.get_json::<Bounds>(KEY).await {
+pub async fn zone_index(State(state): State<AppState>) -> AppResult<Json<ZoneIndex>> {
+    const KEY: &str = "sigap:volcano:bounds:v2";
+    if let Ok(Some(bounds)) = state.cache.get_json::<ZoneIndex>(KEY).await {
         return Ok(Json(bounds));
     }
     // Coalesce concurrent cold starts instead of parsing all KRB files per device.
     static INDEX_BUILD: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
     let _guard = INDEX_BUILD.lock().await;
-    if let Ok(Some(bounds)) = state.cache.get_json::<Bounds>(KEY).await {
+    if let Ok(Some(bounds)) = state.cache.get_json::<ZoneIndex>(KEY).await {
         return Ok(Json(bounds));
     }
-    let (catalog, reports) = with_fresh_magma(async {
-        tokio::try_join!(
-            state.magma.fetch_volcano_list(),
-            state.magma.fetch_var_list()
-        )
-    })
-    .await?;
+    let (catalog, reports) = tokio::join!(
+        available_catalog(&state),
+        with_fresh_magma(state.magma.fetch_var_list())
+    );
+    let limited = catalog.source != "magma" || !matches!(&reports, Ok(rows) if !rows.is_empty());
+    let reports = if limited {
+        Vec::new()
+    } else {
+        reports.unwrap_or_default()
+    };
+    let catalog = catalog.items;
     let dir = state.config.pack_dir.clone();
     let index = tokio::task::spawn_blocking(move || {
         let mut index = Bounds::new();
@@ -141,7 +221,15 @@ pub async fn zone_index(State(state): State<AppState>) -> AppResult<Json<Bounds>
     if index.is_empty() {
         return Err(AppError::Upstream("No mapped zones available".into()));
     }
-    let _ = state.cache.set_json_ex(KEY, &index, 120).await;
+    let index = if limited {
+        ZoneIndex::Krb { krb_only: index }
+    } else {
+        ZoneIndex::Current(index)
+    };
+    let _ = state
+        .cache
+        .set_json_ex(KEY, &index, if limited { 30 } else { 120 })
+        .await;
     Ok(Json(index))
 }
 
@@ -161,13 +249,18 @@ fn envelope_includes_disconnected_polygons_and_recommendations() {
     path = "/bff/v1/volcanoes",
     tag = "Geohazards & Location",
     responses(
-        (status = 200, description = "Complete monitored volcano catalog from MAGMA", body = VolcanoCatalog),
+        (status = 200, description = "Catalog source is magma, saved or krb. Only magma includes activity levels.", body = VolcanoCatalog),
         (status = 429, description = "MAGMA is rate limited and no cached list is available", body = ErrorResponse),
         (status = 502, description = "Unable to obtain the MAGMA volcano catalog", body = ErrorResponse)
     )
 )]
 pub async fn list_volcanoes(State(state): State<AppState>) -> AppResult<impl IntoResponse> {
-    let (fetched_at, list) = with_fresh_magma(state.magma.fetch_volcano_catalog()).await?;
+    let Catalog {
+        at: fetched_at,
+        items: list,
+        source,
+        ..
+    } = available_catalog(&state).await;
     let regions = supported_regions_in_dir(&state.config.pack_dir);
     let mut seen = HashSet::new();
     let mut volcanoes = Vec::with_capacity(list.len());
@@ -207,8 +300,9 @@ pub async fn list_volcanoes(State(state): State<AppState>) -> AppResult<impl Int
     }
     volcanoes.sort_by_cached_key(|item| item.name.to_lowercase());
     Ok((
-        [(CACHE_CONTROL, "public, max-age=300")],
+        [(CACHE_CONTROL, "no-store")],
         Json(VolcanoCatalog {
+            source,
             fetched_at,
             volcanoes,
         }),
@@ -240,14 +334,13 @@ pub async fn get_catalog_hazards(
     }
 
     let (catalog, reports) = tokio::join!(
-        state.magma.fetch_volcano_list(),
+        available_catalog(&state),
         with_fresh_magma(state.magma.fetch_var_list())
     );
-    let volcano = catalog.as_ref().ok().and_then(|items| {
-        items
-            .iter()
-            .find(|item| item.ga_code.trim().eq_ignore_ascii_case(&code))
-    });
+    let volcano = catalog
+        .items
+        .iter()
+        .find(|item| item.ga_code.trim().eq_ignore_ascii_case(&code));
     let var = reports.as_ref().ok().and_then(|items| {
         items
             .iter()
@@ -265,7 +358,9 @@ pub async fn get_catalog_hazards(
     let official_krb_zones = catalog_krb_zones(&code, catalog_name, &state.config.pack_dir);
 
     if volcano.is_none() && var.is_none() && official_krb_zones.is_none() {
-        catalog?;
+        if let Some(error) = catalog.failure {
+            return Err(error);
+        }
         return Err(AppError::NotFound(format!("unknown MAGMA volcano: {code}")));
     }
 

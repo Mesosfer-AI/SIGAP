@@ -25,10 +25,10 @@ export function VolcanoCatalogPanel({ catalog, loading, error, isOffline, onRefr
     <section id="panel-catalog" role="tabpanel" aria-labelledby="tab-catalog" className="space-y-2.5">
       <div className="flex items-start justify-between gap-2">
         <div>
-          <h3 className="text-sm font-extrabold">Katalog Gunung Api MAGMA</h3>
+          <h3 className="text-sm font-extrabold">{catalog?.source === "krb" ? "Gunung Api dengan Peta KRB" : "Katalog Gunung Api MAGMA"}</h3>
           {catalog && (
             <p className="font-telemetry text-[11px] text-[var(--ink-secondary)]">
-              {isOffline ? "Salinan offline" : "Data PVMBG"} · {catalog.fetched_at ? formatTimestampId(catalog.fetched_at) : "Waktu sumber belum tersedia"}
+              {isOffline ? "Salinan offline" : catalog.source === "saved" ? "Salinan tersimpan" : "Data PVMBG"} · {catalog.fetched_at ? formatTimestampId(catalog.fetched_at) : "Waktu sumber belum tersedia"}
             </p>
           )}
         </div>

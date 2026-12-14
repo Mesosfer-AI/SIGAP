@@ -8,7 +8,7 @@ use crate::hazard::snapshot::find_region_in_dir;
 use crate::models::region::RegionDefinition;
 use crate::models::snapshot::RoutingAction;
 
-const CATALOG_KRB: &[(&str, &str, &str)] = include!("krb_data/catalog/index.rs");
+pub(crate) const CATALOG_KRB: &[(&str, &str, &str)] = include!("krb_data/catalog/index.rs");
 
 pub fn official_krb_zones(region_id: &str, pack_dir: &Path) -> Option<Value> {
     let (volcano, minimum_edition, bundled) = match region_id {

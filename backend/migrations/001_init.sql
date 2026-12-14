@@ -42,6 +42,12 @@ CREATE TABLE IF NOT EXISTS magma_tokens (
     backoff_until TIMESTAMPTZ,
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+CREATE TABLE IF NOT EXISTS magma_catalog (
+    singleton BOOLEAN PRIMARY KEY CHECK (singleton),
+    fetched_at TIMESTAMPTZ NOT NULL,
+    volcanoes JSONB NOT NULL CHECK (jsonb_array_length(volcanoes) > 0)
+);
+
 CREATE TABLE IF NOT EXISTS magma_login_window (
     app_id TEXT PRIMARY KEY,
     next_login TIMESTAMPTZ NOT NULL

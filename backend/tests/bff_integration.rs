@@ -981,6 +981,8 @@ async fn volcano_catalog_includes_magma_volcanoes_outside_offline_pilots() {
     assert!(body["fetched_at"].is_string());
     let volcanoes = body["volcanoes"].as_array().expect("catalog rows");
     assert_eq!(volcanoes.len(), 3);
+    assert_eq!(body["source"], "magma");
+    assert_eq!(state.pg.load_catalog().await.unwrap().unwrap().1.len(), 3);
     let ibu = volcanoes
         .iter()
         .find(|item| item["code"] == "IBU")
@@ -1067,6 +1069,52 @@ async fn catalog_hazards_reuses_var_data_without_an_evacuation_pack() {
     assert_eq!(status, StatusCode::NOT_FOUND);
     let (status, _, _) = get_json(&app, "/bff/v1/volcanoes/ZZZ/hazards").await;
     assert_eq!(status, StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn outage_uses_bundled_krb_without_advertising_current_coverage() {
+    let state = AppState::for_tests(AppConfig::default_for_tests()).unwrap();
+    let app = backend::build_app(state.clone());
+    let (_, _, body) = get_json(&app, "/bff/v1/volcanoes").await;
+    assert_eq!(body["source"], "krb");
+    assert!(body["fetched_at"].is_null());
+    let (_, _, index) = get_json(&app, "/bff/v1/volcanoes/zone-index").await;
+    let bounds = index["krb_only"].as_object().expect("limited coverage");
+    assert!(bounds.len() > 2);
+    for row in body["volcanoes"].as_array().unwrap() {
+        assert!(row["activity_level"].is_null());
+        assert!(bounds.contains_key(row["code"].as_str().unwrap()), "{row}");
+    }
+    assert!(bounds.contains_key("BRO"));
+    assert!(state.pg.load_catalog().await.unwrap().is_none());
+}
+
+#[tokio::test]
+async fn outage_imports_saved_catalog_without_promoting_old_activity() {
+    let state = AppState::for_tests(AppConfig::default_for_tests()).unwrap();
+    let app = backend::build_app(state.clone());
+    state
+        .cache
+        .set_json_ex(
+            "stale:magma:v2:volcano:list",
+            &json!({
+                "fetched_at": "2026-12-10T00:00:00Z",
+                "volcanoes": [{"ga_code":"BRO", "ga_nama_gapi":"Bromo", "ga_status":2}]
+            }),
+            60,
+        )
+        .await
+        .unwrap();
+    let (_, _, body) = get_json(&app, "/bff/v1/volcanoes").await;
+    assert_eq!(body["source"], "saved");
+    assert!(body["volcanoes"][0]["activity_level"].is_null());
+    let (at, items) = state.pg.load_catalog().await.unwrap().unwrap();
+    assert_eq!(items[0].ga_status, 2);
+    assert!(state.pg.save_catalog(at, &[]).await.is_err());
+    let mut restarted = AppState::for_tests(AppConfig::default_for_tests()).unwrap();
+    restarted.pg = state.pg.clone();
+    let (_, _, again) = get_json(&backend::build_app(restarted), "/bff/v1/volcanoes").await;
+    assert_eq!(body, again);
 }
 
 #[tokio::test]
